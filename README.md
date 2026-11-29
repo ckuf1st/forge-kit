@@ -1,0 +1,117 @@
+# forge-kit
+
+Pipeline para gerar código com o chat do Gemini e validar localmente **sem trazer o código gerado para o contexto do agente**. O contrato é simples: você escreve a spec e os testes; o modelo escreve o código; o pytest, o ruff e a barreira de segurança decidem se serve.
+
+## Por que existe
+
+Pedir ao agente para escrever um programa custa caro em tokens — não pelo código em si, mas pelo loop de ler, editar, executar e corrigir. Aqui esse loop acontece fora: o chat escreve em disco, a máquina roda os testes, e o agente lê só o veredito.
+
+```
+spec.md + testes  →  forge.py  →  ponte web  →  out/  →  pytest → ruff → segurança
+                                                       ↓
+                                              JSON compacto (~200 tokens)
+```
+
+## Estrutura
+
+```
+pipeline/   bridges (Gemini, DeepSeek, ChatGPT, Qwen), loop.py, forge.py
+prompts/    specs de cada programa gerado
+tests/      testes pytest (o contrato real)
+tools/      programas gerados e validados
+scripts/    orquestradores e utilitários
+skill/      skill portável para OpenCode/Claude (pipeline-forge)
+examples/   amostras
+```
+
+## Instalação
+
+```powershell
+python -m pip install playwright ruff pytest
+python -m playwright install chromium
+```
+
+## Uso
+
+```powershell
+# 1) login na ponte (uma vez; perfil persistente)
+cd pipeline
+python gemini_bridge.py --login
+
+# 2) escreva prompts/minha_spec.md e tests/test_minha_spec.py
+
+# 3) preflight: não gasta cota do chat
+python forge.py ../prompts/minha_spec.md --tests ../tests/test_minha_spec.py --dry-run
+
+# 4) ciclo completo
+python forge.py ../prompts/minha_spec.md --tests ../tests/test_minha_spec.py `
+  --out ../out_minha --logs ../logs_minha --rounds 3
+```
+
+Saída típica:
+
+```json
+{"status": "ok", "exit": 0, "score": 7,
+ "tail": "...ruff: 2 correcao(oes) automatica(s)... OK (pytest 11 passed)..."}
+```
+
+### Com outro provider
+
+```powershell
+python forge.py ../prompts/spec.md --tests ../tests/test_spec.py `
+  --bridge deepseek_bridge.py --out ../out_ds --logs ../logs_ds
+```
+
+Módulos que executam subprocess precisam de `--no-security` (é o caso do runner do `knowledge_cli`).
+
+## Ferramentas geradas
+
+| Ferramenta | Função |
+|---|---|
+| `vault_index.py` | indexa notas Markdown: frontmatter, wikilinks, tags, links quebrados |
+| `corpus_query.py` | recupera trechos de corpora grandes com orçamento de tokens |
+| `context_budget.py` | mede tokens por arquivo e sinaliza os pesados |
+| `context_slim.py` | normaliza whitespace de forma verificável (baixo ganho) |
+| `media_dedup.py` | encontra duplicatas por hash, com dry-run |
+| `log_triage.py` | agrupa erros de log por assinatura |
+| `spec_check.py` | pontua a spec antes de gastar cota |
+| `fix_links.py` | sugere correções para links quebrados |
+| `outlier_report.py` | detecta outliers por IQR |
+| `pipeline_digest.py` | consolida todas as execuções num relatório |
+| `knowledge_cli/` | CLI única que unifica budget, dedup, digest, index, outliers e slim |
+
+```powershell
+cd tools/knowledge_cli
+python knowledge_cli.py --tools-dir .. list
+python knowledge_cli.py --tools-dir .. --path "$env:OBSIDIAN_VAULT" --out-dir .\out doctor
+```
+
+## Providers
+
+| Provider | Estado |
+|---|---|
+| Gemini | confiável; usado em todas as validações longas |
+| DeepSeek | parcial; ciclos curtos funcionam |
+| ChatGPT | experimental; prompt único |
+| Qwen | experimental; exige modo Coder |
+
+Detalhes de seletores em `skill/references/providers.md`; causas de falha em `skill/references/failures.md`.
+
+## Validação
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\audit_all.ps1
+```
+
+Roda ruff + pytest de todos os programas e compila o pipeline. Na máquina de origem: 9 programas, 112 testes, todos verdes.
+
+## Contrato de economia de token
+
+- Nunca abra o código gerado para "conferir" — leia o veredito.
+- Use `spec_check`/`preflight_pair` antes de cada ciclo.
+- Use `corpus_query` em vez de carregar arquivos grandes como contexto.
+- Se spec e teste se contradizem, nenhuma rodada resolve: corrija o contrato.
+
+## Licença
+
+MIT.

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+<meta charset="utf-8">
+<title>Gemini (simulado)</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; background: #fff; }
+  #box { border: 1px solid #ccc; min-height: 48px; padding: 8px; border-radius: 8px; }
+  model-response { display: block; border-top: 1px solid #eee; padding: 12px 0; }
+  code-block { display: block; background: #f6f8fa; padding: 8px; border-radius: 6px; margin: 8px 0; }
+  code-block code { white-space: pre; font-family: monospace; display: block; }
+  .code-block-header { font-size: 11px; color: #666; }
+</style>
+</head>
+<body>
+
+<!-- Sinal de sessao: o bridge procura um avatar de conta Google -->
+<img alt="Google Account" width="1" height="1"
+     src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+
+<div id="chat"></div>
+
+<rich-textarea>
+  <div id="box" contenteditable="true" role="textbox" aria-label="Enter a prompt here"></div>
+</rich-textarea>
+<button id="send" aria-label="Send message" onclick="send()">Enviar</button>
+
+<script type="text/plain" id="src-broken"># calc.py
+def parse_number(texto: str) -> float:
+    if not texto or not texto.strip():
+        raise ValueError("vazio")
+    return float(texto.strip())
+</script>
+
+<script type="text/plain" id="src-fixed"># calc.py
+def parse_number(texto: str) -> float:
+    if texto is None or not texto.strip():
+        raise ValueError("entrada vazia")
+    limpo = texto.strip().replace(" ", "").replace(",", ".")
+    try:
+        return float(limpo)
+    except ValueError:
+        raise ValueError(f"nao numerico: {texto!r}")
+</script>
+
+<script type="text/plain" id="src-notes"># notes.md
+# notas de implementacao
+
+Separador decimal aceito: virgula ou ponto.
+</script>
+
+<script>
+function streamInto(el, text, done) {
+  let i = 0;
+  const step = Math.max(1, Math.ceil(text.length / 20));
+  const timer = setInterval(() => {
+    i += step;
+    el.textContent = text.slice(0, i);
+    if (i >= text.length) { clearInterval(timer); el.textContent = text; done(); }
+  }, 50);
+}
+
+function codeBlock(lang, code) {
+  const block = document.createElement('code-block');
+  const head = document.createElement('div');
+  head.className = 'code-block-header';
+  head.textContent = lang;
+  const codeEl = document.createElement('code');
+  codeEl.textContent = code;
+  block.appendChild(head);
+  block.appendChild(codeEl);
+  return block;
+}
+
+function send() {
+  const box = document.getElementById('box');
+  const prompt = box.innerText || box.textContent || '';
+  if (!prompt.trim()) return;
+
+  const fix = /corrija/i.test(prompt);
+
+  const resp = document.createElement('model-response');
+  const content = document.createElement('div');
+  content.className = 'markdown';
+  resp.appendChild(content);
+  document.getElementById('chat').appendChild(resp);
+  box.textContent = '';
+
+  const intro = document.createElement('div');
+  content.appendChild(intro);
+
+  // Fase 1: texto crescendo (simula streaming; o bridge deve esperar)
+  streamInto(intro, fix ? 'Corrigido. Segue o arquivo:' : 'Segue o arquivo:', () => {
+    // Fase 2: os blocos de codigo entram de uma vez, no fim
+    content.appendChild(codeBlock('python',
+      document.getElementById(fix ? 'src-fixed' : 'src-broken').textContent));
+    if (fix) {
+      content.appendChild(codeBlock('markdown',
+        document.getElementById('src-notes').textContent));
+    }
+  });
+}
+</script>
+</body>
+</html>

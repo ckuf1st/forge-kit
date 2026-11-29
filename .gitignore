@@ -1,0 +1,11 @@
+.profile*/
+out*/
+logs*/
+__pycache__/
+*.pyc
+*.json
+!evals/evals.json
+!skill/evals/evals.json
+captcha_*.png
+link_fix_backup/
+*.egg-info/

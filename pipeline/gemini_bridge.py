@@ -1,0 +1,572 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+gemini_bridge.py — ponte entre um prompt local e o chat web do Gemini.
+
+Contrato de economia de token: este script NUNCA imprime a resposta completa.
+A resposta e os blocos de codigo vao para arquivo; o stdout recebe apenas um
+relatorio compacto (contagens, caminhos, preview curto).
+
+Uso tipico:
+    python gemini_bridge.py --login
+    python gemini_bridge.py --prompt-file prompts/spec.md --new-chat --split
+    python gemini_bridge.py --followup-file logs/pytest_err.txt --chat-url <url>
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+import re
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
+GEMINI_URL = "https://gemini.google.com/app"
+SEL_INPUT = 'div[contenteditable="true"][role="textbox"], rich-textarea div[contenteditable="true"]'
+
+# ---------------------------------------------------------------- JS helpers
+
+# Estado da conversa: tamanho do texto da ultima resposta + se ainda esta gerando.
+JS_STATE = r"""
+() => {
+  const nodes = [...document.querySelectorAll('model-response')];
+  const last = nodes[nodes.length - 1];
+  const streaming = !!document.querySelector(
+    'button[aria-label*="Stop"], button[aria-label*="Parar"], model-thoughts[aria-busy="true"]'
+  );
+  const stopVisible = [...document.querySelectorAll('button')].some(b => {
+    const l = (b.getAttribute('aria-label') || '').toLowerCase();
+    return (l.includes('stop response') || l.includes('parar resposta')) && !b.disabled;
+  });
+  return {
+    count: nodes.length,
+    length: last ? (last.innerText || '').length : 0,
+    streaming: streaming || stopVisible,
+  };
+}
+"""
+
+# Extrai a ultima resposta: texto integral + blocos de codigo, preservando a ordem.
+JS_EXTRACT = r"""
+() => {
+  const nodes = [...document.querySelectorAll('model-response')];
+  const last = nodes[nodes.length - 1];
+  if (!last) return null;
+
+  // Preferimos os custom elements <code-block>; se nao existirem, caimos em <pre>.
+  let hosts = [...last.querySelectorAll('code-block')];
+  if (hosts.length === 0) hosts = [...last.querySelectorAll('pre')];
+
+  const blocks = hosts.map((el, i) => {
+    const codeEl = el.querySelector('code') || el;
+    // Cabecalho do bloco costuma trazer a linguagem (ex.: "python").
+    const headEl = el.querySelector(
+      '.code-block-decoration, .code-block-header, [class*="language"], .header'
+    );
+    let lang = headEl ? (headEl.innerText || '').trim().split('\n')[0] : '';
+    lang = lang.replace(/^(copy|code|edit|run)\s*/i, '').trim();
+    return { index: i, lang: lang, code: codeEl.innerText || '' };
+  });
+
+  return {
+    // .markdown exclui o cabecalho "O Gemini disse" do container da resposta.
+    text: (() => {
+      const md = last.querySelector('message-content .markdown, .markdown');
+      return ((md || last).innerText || '');
+    })(),
+    blocks: blocks,
+    url: location.href,
+  };
+}
+"""
+
+# Clique no botao de enviar, tolerante a idioma e a mudancas de classe.
+# Desafio anti-bot / CAPTCHA do Google. Nao tentamos resolver: apenas detectamos
+# e abrimos a janela para o usuario, sem loop cego de tentativas.
+JS_CHALLENGE = r"""
+() => {
+  const txt = (document.body.innerText || '').toLowerCase();
+  const markers = [
+    'verifique se você é humano', 'verifique se voce e humano',
+    'verify you are human', 'unusual traffic', 'tráfego incomum',
+    'captcha', 'desafio de segurança', 'security check', 'are you a robot'
+  ];
+  const hit = markers.find(m => txt.includes(m)) || null;
+  const frame = !!document.querySelector(
+    'iframe[src*="recaptcha"], iframe[title*="captcha"], iframe[src*="challenge"]'
+  );
+  return { challenge: !!hit || frame, reason: hit || (frame ? 'iframe' : null) };
+}
+"""
+
+# Botao "Continuar gerando" aparece quando a resposta foi cortada por limite.
+JS_CONTINUE = r"""
+() => {
+  const els = [...document.querySelectorAll('button, [role="button"], a')];
+  const wanted = /^(continue generating|continuar gerando|continue|continuar)$/i;
+  const b = els.find(e => {
+    const label = ((e.getAttribute('aria-label') || (e.innerText || '')) || '').trim();
+    return wanted.test(label) && !e.disabled && e.offsetParent !== null;
+  });
+  if (b) { b.click(); return true; }
+  return false;
+}
+"""
+
+JS_SEND = r"""
+() => {
+  const btns = [...document.querySelectorAll('button')];
+  const b = btns.find(b => {
+    const l = (b.getAttribute('aria-label') || '').toLowerCase();
+    const hit = l.includes('send') || l.includes('enviar') || l.includes('submit');
+    return hit && !b.disabled && b.offsetParent !== null;
+  });
+  if (b) { b.click(); return true; }
+  return false;
+}
+"""
+
+JS_LOGGED = r"""
+() => {
+  // Sinal positivo confiavel: o link de conta/SignOutOptions so existe autenticado.
+  const accountLink = !!document.querySelector('a[href*="SignOutOptions"]');
+  const hasAvatar = accountLink || !!document.querySelector(
+    'a[aria-label*="Conta do Google"], a[aria-label*="Google Account"], ' +
+    'img[alt*="Google Account"], img[alt*="Conta do Google"]'
+  );
+  const hasSignIn = [...document.querySelectorAll('a, button')].some(e => {
+    const t = ((e.innerText || '') + ' ' + (e.getAttribute('aria-label') || '')).toLowerCase();
+    return t.includes('sign in') || t.includes('fazer login');
+  });
+  const onAccounts = location.hostname.includes('accounts.google.com');
+  const hasInput = !!document.querySelector(
+    'div[contenteditable="true"][role="textbox"], rich-textarea div[contenteditable="true"]'
+  );
+  return { hasAvatar, hasSignIn, onAccounts, hasInput, url: location.href };
+}
+"""
+
+# ------------------------------------------------------------------- arquivos
+
+CODE_EXTS = (
+    "py|js|mjs|cjs|ts|tsx|jsx|json|html|htm|css|scss|sh|ps1|bat|sql|yml|yaml|"
+    "toml|ini|cfg|md|txt|java|kt|go|rs|c|h|cpp|hpp|cs|rb|php|swift|lua|r|dart"
+)
+RE_NAME_COMMENT = re.compile(
+    rf"^\s*(?:#|//|--|;|/\*+|\*)\s*([A-Za-z0-9_./\\-]+\.(?:{CODE_EXTS}))\s*(?:\*/)?\s*$"
+)
+RE_NAME_HEADING = re.compile(rf"^\s*#{{1,6}}\s+`?([A-Za-z0-9_./\\-]+\.(?:{CODE_EXTS}))`?\s*$")
+RE_NAME_BACKTICK = re.compile(rf"`([A-Za-z0-9_./\\-]+\.(?:{CODE_EXTS}))`")
+RE_FENCE = re.compile(r"```([A-Za-z0-9_+-]*)\s*\n(.*?)```", re.S)
+
+
+def sanitize_name(name: str) -> str | None:
+    """Impede path traversal e caminhos absolutos vindos do modelo."""
+    name = name.strip().strip("`").replace("\\", "/")
+    if not name or name.startswith("/") or re.match(r"^[A-Za-z]:", name):
+        return None
+    if ".." in name.split("/"):
+        return None
+    parts = [p for p in name.split("/") if p not in ("", ".")]
+    if not parts or len(parts) > 4:
+        return None
+    return "/".join(parts)
+
+
+def guess_filename(block_text: str, lang: str, index: int) -> str:
+    """Descobre o nome do arquivo pelo proprio bloco, ou gera um generico."""
+    lines = [ln for ln in block_text.splitlines() if ln.strip()][:3]
+    for ln in lines:
+        for rx in (RE_NAME_COMMENT, RE_NAME_HEADING, RE_NAME_BACKTICK):
+            m = rx.match(ln)
+            if m:
+                safe = sanitize_name(m.group(1))
+                if safe:
+                    return safe
+    ext = {
+        "python": "py", "py": "py", "javascript": "js", "js": "js",
+        "typescript": "ts", "ts": "ts", "bash": "sh", "shell": "sh",
+        "powershell": "ps1", "html": "html", "css": "css", "json": "json",
+        "sql": "sql", "yaml": "yml", "yml": "yml", "markdown": "md", "md": "md",
+    }.get((lang or "").lower(), "txt")
+    return f"block_{index + 1:02d}.{ext}"
+
+
+def write_unique(out_dir: Path, rel: str, content: str, overwrite: bool = False) -> Path:
+    """Grava o arquivo; colisao ganha sufixo _2, _3... salvo em modo overwrite."""
+    target = out_dir / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists() and not overwrite:
+        stem, suffix = target.stem, target.suffix
+        n = 2
+        while True:
+            cand = target.with_name(f"{stem}_{n}{suffix}")
+            if not cand.exists():
+                target = cand
+                break
+            n += 1
+    target.write_text(content, encoding="utf-8")
+    return target
+
+
+# --------------------------------------------------------------------- ponte
+
+class Bridge:
+    def __init__(self, args):
+        self.args = args
+        self.profile = Path(args.profile).expanduser().resolve()
+        self.out_dir = Path(args.out_dir).expanduser().resolve()
+
+    def _launch(self, pw):
+        self.profile.mkdir(parents=True, exist_ok=True)
+        common = dict(
+            user_data_dir=str(self.profile),
+            headless=self.args.headless,
+            args=["--disable-blink-features=AutomationControlled", "--start-maximized"],
+            no_viewport=True,
+        )
+        # Chrome real preserva a sessao Google de forma mais estavel que o Chromium.
+        try:
+            ctx = pw.chromium.launch_persistent_context(channel="chrome", **common)
+        except Exception:
+            ctx = pw.chromium.launch_persistent_context(**common)
+        ctx.set_default_timeout(self.args.timeout * 1000)
+        return ctx
+
+    def _challenge_state(self, page) -> dict:
+        try:
+            return page.evaluate(JS_CHALLENGE)
+        except Exception:
+            return {"challenge": False, "reason": None}
+
+    def _logged_state(self, page) -> dict:
+        try:
+            return page.evaluate(JS_LOGGED)
+        except Exception:
+            return {"hasAvatar": False, "hasSignIn": True, "onAccounts": False,
+                    "hasInput": False}
+
+    def _wait_challenge(self, ctx, page) -> bool:
+        """Espera o usuario resolver o desafio no navegador, sem tentar burla-lo."""
+        print("DESAFIO/CAPTCHA detectado. Resolva na janela do Chrome; "
+              "aguardando sem reenviar o prompt.", flush=True)
+        shot = self.profile.parent / "captcha.png"
+        with contextlib.suppress(Exception):
+            page.screenshot(path=str(shot))
+            print(f"  captura: {shot}", flush=True)
+
+        deadline = time.time() + float(self.args.captcha_timeout)
+        while time.time() < deadline:
+            for candidate in [page] + [p for p in ctx.pages if p is not page]:
+                st = self._challenge_state(candidate)
+                logged = self._logged_state(candidate)
+                if (not st["challenge"] and logged["hasAvatar"]
+                        and logged["hasInput"] and not logged["onAccounts"]):
+                    print("  desafio resolvido.", flush=True)
+                    return True
+            page.wait_for_timeout(1000)
+        print("TIMEOUT esperando resolucao do desafio.", flush=True)
+        return False
+
+    def _ensure_clear(self, ctx, page) -> bool:
+        """Garante que nao ha CAPTCHA antes de seguir."""
+        if not self._challenge_state(page)["challenge"]:
+            return True
+        return self._wait_challenge(ctx, page)
+
+    def _ensure_logged(self, page) -> bool:
+        """Confirma sessao Google pelo avatar de conta, nao pela caixa de texto."""
+        page.goto(self.args.chat_url or GEMINI_URL, wait_until="domcontentloaded")
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            try:
+                st = page.evaluate(JS_LOGGED)
+            except Exception:
+                page.wait_for_timeout(500)
+                continue
+            if st["onAccounts"] or st["hasSignIn"]:
+                return False
+            if st["hasAvatar"] and st["hasInput"]:
+                return True
+            page.wait_for_timeout(500)
+        return False
+
+    def _wait_login(self, ctx, page) -> bool:
+        """Espera o usuario concluir o login no navegador, sem exigir terminal."""
+        print("LOGIN: faca o login na janela do Chrome que abriu. "
+              "Detectarei automaticamente (sem precisar apertar Enter).", flush=True)
+        deadline = time.time() + float(self.args.login_timeout)
+        while time.time() < deadline:
+            for candidate in ([page] + [p for p in ctx.pages if p is not page]):
+                try:
+                    st = candidate.evaluate(JS_LOGGED)
+                except Exception:
+                    continue
+                if (st["hasAvatar"] and st["hasInput"]
+                        and not st["hasSignIn"] and not st["onAccounts"]):
+                    print("LOGIN detectado.", flush=True)
+                    return True
+            try:
+                page.wait_for_timeout(1000)
+            except Exception:
+                print("ERRO: janela do navegador fechou durante o login.",
+                      file=sys.stderr, flush=True)
+                return False
+        print("TIMEOUT esperando login.", flush=True)
+        return False
+
+    def _new_chat(self, page) -> None:
+        # A rota /app abre uma conversa nova; clicar em "New chat" e o fallback.
+        page.goto(GEMINI_URL, wait_until="domcontentloaded")
+        page.wait_for_timeout(800)
+        clicked = page.evaluate(
+            """() => {
+                const b = [...document.querySelectorAll('button, a')].find(e => {
+                    const l = ((e.getAttribute('aria-label') || '') + ' ' + (e.innerText || '')).toLowerCase();
+                    return l.includes('new chat') || l.includes('nova conversa') || l.includes('novo chat');
+                });
+                if (b) { b.click(); return true; }
+                return false;
+            }"""
+        )
+        if clicked:
+            page.wait_for_timeout(800)
+
+    def _send(self, page, text: str) -> None:
+        page.wait_for_selector(SEL_INPUT, timeout=30000)
+        box = page.locator(SEL_INPUT).first
+        box.click()
+        page.wait_for_timeout(200)
+        # insert_text e muito mais rapido que type() e dispara eventos de input.
+        page.keyboard.insert_text(text)
+        page.wait_for_timeout(500)
+
+        if not page.evaluate(JS_SEND):
+            box.click()
+            page.keyboard.press("Enter")
+        page.wait_for_timeout(600)
+
+    def _wait_done(self, page) -> dict:
+        settle = float(self.args.settle)
+        deadline = time.time() + float(self.args.timeout)
+        last_len = -1
+        stable_since = None
+        started = False
+        continues = 0
+
+        while time.time() < deadline:
+            st = page.evaluate(JS_STATE)
+            if not started:
+                if st["count"] == 0:
+                    time.sleep(0.4)
+                    continue
+                started = True
+
+            if st["length"] != last_len:
+                last_len = st["length"]
+                stable_since = None
+            elif not st["streaming"]:
+                stable_since = stable_since or time.time()
+                if time.time() - stable_since >= settle and st["length"] > 0:
+                    # Resposta truncada: o Gemini mostra "Continuar gerando".
+                    if (continues < int(self.args.max_continues)
+                            and page.evaluate(JS_CONTINUE)):
+                        continues += 1
+                        last_len = -1
+                        stable_since = None
+                        page.wait_for_timeout(500)
+                        continue
+                    return {"ok": True, "length": st["length"],
+                            "continues": continues}
+            else:
+                stable_since = None
+            time.sleep(0.4)
+
+        return {"ok": False, "length": last_len, "reason": "timeout",
+                "continues": continues}
+
+    def _extract(self, page) -> dict:
+        data = page.evaluate(JS_EXTRACT)
+        if not data:
+            return {"text": "", "blocks": [], "url": page.url}
+        # Fallback: alguns renders nao expoem <code-block>; parseia cercas do texto.
+        if not data["blocks"]:
+            data["blocks"] = [
+                {"index": i, "lang": (m.group(1) or "").strip(), "code": m.group(2)}
+                for i, m in enumerate(RE_FENCE.finditer(data["text"]))
+            ]
+        return data
+
+    def run(self) -> int:
+        from playwright.sync_api import sync_playwright
+
+        prompt = None
+        if not self.args.dry_run:
+            prompt = self._prompt()
+            if prompt is None:
+                return 5
+
+        with sync_playwright() as pw:
+            ctx = self._launch(pw)
+            try:
+                page = ctx.pages[0] if ctx.pages else ctx.new_page()
+
+                if not self._ensure_logged(page):
+                    if not self._wait_login(ctx, page):
+                        print("ERRO: login nao concluido.", file=sys.stderr)
+                        return 2
+
+                if not self._ensure_clear(ctx, page):
+                    print("ERRO: desafio/CAPTCHA nao resolvido.", file=sys.stderr)
+                    return 6
+
+                if self.args.dry_run:
+                    print(json.dumps({"status": "ready", "logged_in": True,
+                                      "profile": str(self.profile)}))
+                    return 0
+
+                if self.args.new_chat or not self.args.chat_url:
+                    self._new_chat(page)
+
+                t0 = time.time()
+                self._send(page, prompt)
+                if not self._ensure_clear(ctx, page):
+                    print("ERRO: desafio/CAPTCHA nao resolvido.", file=sys.stderr)
+                    return 6
+                state = self._wait_done(page)
+                elapsed = round(time.time() - t0, 1)
+
+                if not state["ok"]:
+                    print(f"ERRO: sem resposta estavel ({state.get('reason')}, "
+                          f"{state.get('length')} chars).", file=sys.stderr)
+                    return 3
+
+                data = self._extract(page)
+                if not data["text"].strip():
+                    print("ERRO: resposta vazia.", file=sys.stderr)
+                    return 4
+
+                report = self._persist(data, prompt, elapsed,
+                                       state.get("continues", 0))
+                self._print_report(report, data)
+                return 0
+            finally:
+                ctx.close()
+
+    # ---------------------------------------------------------------- helpers
+
+    def _prompt(self) -> str | None:
+        if self.args.prompt:
+            return self.args.prompt
+        if self.args.prompt_file:
+            return Path(self.args.prompt_file).read_text(encoding="utf-8")
+        print("ERRO: informe --prompt, --prompt-file ou --followup-file.", file=sys.stderr)
+        return None
+
+    def _persist(self, data: dict, prompt: str, elapsed: float,
+                 continues: int = 0) -> dict:
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+        (self.out_dir / "response.md").write_text(data["text"], encoding="utf-8")
+        (self.out_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
+        (self.out_dir / f"response_{stamp}.md").write_text(data["text"], encoding="utf-8")
+
+        written = []
+        for b in data["blocks"]:
+            if self.args.split:
+                rel = guess_filename(b["code"], b["lang"], b["index"])
+            else:
+                ext = {"python": "py", "javascript": "js", "typescript": "ts"}.get(
+                    (b["lang"] or "").lower(), "txt")
+                rel = f"block_{b['index'] + 1:02d}.{ext}"
+            path = write_unique(self.out_dir, rel, b["code"], overwrite=self.args.overwrite)
+            written.append(str(path))
+
+        meta = {
+            "timestamp": stamp,
+            "elapsed_s": elapsed,
+            "continues": continues,
+            "chars": len(data["text"]),
+            "blocks": len(data["blocks"]),
+            "files": written,
+            "chat_url": data.get("url", ""),
+            "out_dir": str(self.out_dir),
+        }
+        (self.out_dir / "meta.json").write_text(
+            json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        return meta
+
+    def _print_report(self, meta: dict, data: dict) -> None:
+        if self.args.json:
+            print(json.dumps(meta, ensure_ascii=False))
+            return
+        print(f"ok | {meta['chars']} chars | {meta['blocks']} bloco(s) | "
+              f"{meta['elapsed_s']}s | {meta['out_dir']}")
+        for f in meta["files"]:
+            print(f"  -> {f}")
+        if self.args.preview > 0:
+            head = data["text"].strip().replace("\n", " ")[: self.args.preview]
+            print(f"  preview: {head}")
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(
+        description="Envia um prompt ao chat web do Gemini e grava a resposta em disco "
+                    "sem imprimi-la (economia de contexto).",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p.add_argument("--prompt", help="prompt inline")
+    p.add_argument("--prompt-file", help="arquivo com o prompt")
+    p.add_argument("--followup-file", help="arquivo enviado como segundo turno (ex.: traceback)")
+    p.add_argument("--chat-url", help="continuar uma conversa existente por URL")
+    p.add_argument("--out-dir", default="out", help="destino dos artefatos (default: out)")
+    p.add_argument("--profile", default=".profile", help="perfil persistente do Chrome")
+    p.add_argument("--login", action="store_true", help="abre o navegador e aguarda login")
+    p.add_argument("--dry-run", action="store_true", help="so verifica o estado de login")
+    p.add_argument("--new-chat", action="store_true", help="abre conversa nova")
+    p.add_argument("--split", action="store_true",
+                   help="usa o nome de arquivo declarado em cada bloco")
+    p.add_argument("--overwrite", action="store_true",
+                   help="sobrescreve arquivos existentes (necessario no ciclo de revisao)")
+    p.add_argument("--headless", action="store_true",
+                   help="sem janela (mais chance de bloqueio do Google)")
+    p.add_argument("--settle", type=float, default=3.0,
+                   help="segundos de texto estavel para considerar a resposta pronta")
+    p.add_argument("--timeout", type=int, default=300, help="timeout total em segundos")
+    p.add_argument("--login-timeout", type=int, default=300,
+                   help="segundos esperando o login manual no navegador")
+    p.add_argument("--captcha-timeout", type=int, default=180,
+                   help="segundos esperando a resolucao manual de CAPTCHA/desafio")
+    p.add_argument("--max-continues", type=int, default=2,
+                   help="quantas vezes clicar em 'Continuar gerando'")
+    p.add_argument("--preview", type=int, default=200,
+                   help="chars de preview no stdout (0 = nenhum)")
+    p.add_argument("--json", action="store_true", help="relatorio em JSON")
+    args = p.parse_args(argv)
+
+    if args.login:
+        args.dry_run = True
+
+    if args.followup_file:
+        body = Path(args.followup_file).read_text(encoding="utf-8")
+        base = args.prompt or (
+            Path(args.prompt_file).read_text(encoding="utf-8") if args.prompt_file else "")
+        args.prompt = (base + "\n\n" if base else "") + (
+            "Corrija o codigo anterior. Saida do teste:\n\n" + body)
+
+    return Bridge(args).run()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
