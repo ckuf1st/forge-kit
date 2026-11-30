@@ -4,7 +4,8 @@ import sys
 from pathlib import Path
 
 import vault_graph
-from vault_graph import build_graph, is_index_page, mermaid, metrics
+from vault_graph import (build_graph, detect_index_pages, is_index_page,
+                         mermaid, metrics)
 
 
 def idx(notes):
@@ -76,7 +77,47 @@ def test_sem_exclude_mantem_index():
     assert g["edges"] == [{"source": "README.md", "target": "a.md"}]
 
 
-def test_cli_exclude_index(tmp_path):
+def make_note(path, nlinks, words):
+    return {"path": path, "title": path, "tags": [],
+            "links": [f"alvo{i}" for i in range(nlinks)],
+            "broken_links": [], "words": words}
+
+
+def test_detect_index_por_conteudo():
+    index = idx([
+        make_note("indice_livro.md", 30, 60),
+        make_note("nota_comum.md", 3, 500),
+        make_note("curta.md", 5, 10),
+    ])
+    assert detect_index_pages(index) == ["indice_livro.md"]
+
+
+def test_detect_index_limiares():
+    index = idx([make_note("x.md", 19, 20), make_note("y.md", 20, 200)])
+    assert detect_index_pages(index, min_links=20, min_ratio=0.25) == []
+
+
+def test_exclude_content_e_auto():
+    index = idx([
+        make_note("indice_livro.md", 30, 60),
+        make_note("README.md", 2, 100),
+        make_note("normal.md", 2, 300),
+    ])
+    content = build_graph(index, exclude_index="content")
+    assert "indice_livro.md" not in content["nodes"]
+    assert "README.md" in content["nodes"]
+    auto = build_graph(index, exclude_index="auto")
+    assert "indice_livro.md" not in auto["nodes"]
+    assert "README.md" not in auto["nodes"]
+
+
+def test_exclude_valor_invalido():
+    import pytest
+    with pytest.raises(ValueError):
+        build_graph(idx([]), exclude_index="estranho")
+
+
+def test_cli_exclude_index_auto(tmp_path):
     p = tmp_path / "index.json"
     p.write_text(json.dumps(idx([
         note("README.md", ["a"]), note("a.md"),
@@ -157,6 +198,17 @@ def test_cli_com_mermaid(tmp_path):
                           capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, proc.stderr
     assert mmd.read_text(encoding="utf-8").startswith("graph LR")
+
+
+def test_cli_exclude_content(tmp_path):
+    p = tmp_path / "index.json"
+    p.write_text(json.dumps(idx([make_note("indice_livro.md", 30, 60),
+                                 make_note("normal.md", 2, 300)])),
+                 encoding="utf-8")
+    proc = subprocess.run([sys.executable, str(Path(vault_graph.__file__)),
+                           str(p), "--exclude-index", "content"],
+                          capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
 
 
 def test_cli_indice_inexistente(tmp_path):

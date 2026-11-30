@@ -4,7 +4,9 @@ Use apenas biblioteca padrão.
 Implemente:
 
     def is_index_page(path) -> bool
-    def build_graph(index: dict, exclude_index: bool = False) -> dict
+    def detect_index_pages(index: dict, min_links: int = 20,
+                           min_ratio: float = 0.25) -> list[str]
+    def build_graph(index: dict, exclude_index=False) -> dict
     def metrics(graph: dict) -> dict
     def mermaid(graph: dict, limit: int = 50) -> str
 
@@ -18,11 +20,21 @@ extensao, em minusculas:
 3. casa com `^(pagina|page)[-_ ]?\d+$` (paginas numeradas de livro).
 Caso contrario, False.
 
+`detect_index_pages` encontra indice pelo CONTEUDO: para cada nota,
+`densidade = len(links) / max(words, 1)`. Uma nota e considerada indice se
+`len(links) >= min_links` e `densidade >= min_ratio`. Retorne os `path`
+ordenados. Notas sem `words` ou com `words` 0 sao ignoradas.
+
 `build_graph`:
-1. `nodes` = todos os `path`, ordenados e sem duplicatas. Se
-   `exclude_index` for True, remova deste universo as notas para as quais
-   `is_index_page` retorna True — elas nao entram nos nodes nem nas arestas,
-   como origem ou destino.
+1. `nodes` = todos os `path`, ordenados e sem duplicatas. O parametro
+   `exclude_index` pode ser:
+   - `False` (padrao): nada e removido;
+   - `True`: remova notas cujo nome casa com `is_index_page`;
+   - `"name"`: mesmo que True;
+   - `"content"`: remova notas retornadas por `detect_index_pages`;
+   - `"auto"`: remova a uniao de `"name"` e `"content"`.
+   Notas removidas nao entram nos nodes nem nas arestas, como origem ou
+   destino. Valor desconhecido levantar `ValueError`.
 2. Para resolver um link: remova a ancora depois de `#`, pegue o ultimo
    componente depois de `/`, remova o sufixo `.md` (case-insensitive) e
    converta para minusculas.
@@ -58,14 +70,16 @@ Caso contrario, False.
 CLI:
 
     python vault_graph.py INDICE.json [--out ARQUIVO.json]
-        [--mermaid ARQUIVO.mmd] [--top N] [--exclude-index]
+        [--mermaid ARQUIVO.mmd] [--top N]
+        [--exclude-index [name|content|auto]]
 
 - Le o JSON de indice como UTF-8. Arquivo inexistente: `FileNotFoundError`.
 - `--out` escreve `{"graph": graph, "metrics": metrics}` com `indent=2`,
   `ensure_ascii=False`.
 - `--mermaid` escreve o resultado de `mermaid(graph, limit=top)`.
 - `--top` padrao 50.
-- `--exclude-index` passa `exclude_index=True` ao `build_graph`.
+- `--exclude-index` e opcional: sem valor, passa `"auto"`; com valor, passa
+  a string escolhida ao `build_graph`. Ausente, passa `False`.
 - stdout contem apenas `json.dumps(m["summary"], ensure_ascii=False)`.
 
 Nao escreva explicacoes longas. Apenas o codigo.

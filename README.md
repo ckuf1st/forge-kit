@@ -77,6 +77,7 @@ Módulos que executam subprocess precisam de `--no-security` (é o caso do runne
 |---|---|
 | `vault_index.py` | indexa notas Markdown: frontmatter, wikilinks, tags, links quebrados |
 | `vault_graph.py` | grafo de wikilinks: hubs, órfãs, componentes conexas e export Mermaid |
+| `vault_daily.py` | briefing das notas modificadas num dia, com orçamento de tokens |
 | `corpus_query.py` | recupera trechos de corpora grandes com orçamento de tokens |
 | `context_budget.py` | mede tokens por arquivo e sinaliza os pesados |
 | `context_slim.py` | normaliza whitespace de forma verificável (baixo ganho) |
@@ -101,13 +102,23 @@ python tools/vault_graph.py out/vault_index.json --out out/graph.json --mermaid 
 
 # remove páginas de índice do grafo (README, índice, index_*, pagina_123, page-12)
 python tools/vault_graph.py out/vault_index.json --exclude-index --out out/graph_clean.json
+
+# detecta índices pelo conteúdo (densidade de links) em vez do nome
+python tools/vault_graph.py out/vault_index.json --exclude-index content
+```
+
+Briefing diário:
+
+```powershell
+python tools/vault_daily.py "$env:OBSIDIAN_VAULT" --budget 800
 ```
 
 Num vault real de 3.485 notas: 10.785 arestas, 535 órfãs, 542 componentes; o
 maior hub tem 642 ligações. Com `--exclude-index`: 3.450 nós, 9.815 arestas,
-845 órfãs, 864 componentes — o hub `README.md` some. O filtro é por **nome**;
-índices cujo arquivo tem o título do livro continuam no grafo. O `.mmd` abre
-direto no Mermaid Live Editor.
+845 órfãs, 864 componentes — o hub `README.md` some. O filtro `--exclude-index content`
+usa densidade de links por palavra e remove só 2 páginas neste vault; o índice
+com 642 links e 35 mil palavras não atinge o limiar. O `.mmd` abre direto no
+Mermaid Live Editor.
 
 ## Providers
 
