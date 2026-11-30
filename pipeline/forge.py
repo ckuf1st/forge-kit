@@ -267,7 +267,9 @@ def run(
     ]
     if bridge:
         cmd += ["--bridge", str(bridge)]
-        if "chatgpt" in str(bridge).lower():
+        # Conversa Nova por rodada e o fallback do ChatGPT, mas nunca deve
+        # sobrepor um resume explicito: retomar vale para todos os providers.
+        if "chatgpt" in str(bridge).lower() and not resume_from:
             cmd.append("--always-new-chat")
     if no_security:
         cmd.append("--no-security")

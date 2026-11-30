@@ -38,6 +38,13 @@ sys.exit(0)
 
 FAKE_LOOP_FAIL = FAKE_LOOP_OK.replace("sys.exit(0)", "sys.exit(7)")
 
+FAKE_LOOP_ARGS = """import json, sys, pathlib
+out = sys.argv[sys.argv.index('--out') + 1]
+p = pathlib.Path(out) / 'args.json'
+p.parent.mkdir(parents=True, exist_ok=True)
+p.write_text(json.dumps(sys.argv[1:]), encoding='utf-8')
+"""
+
 
 def checker_ok(text):
     return {"score": 7, "issues": []}
@@ -156,6 +163,41 @@ def test_resolve_resume_sem_url(tmp_path):
     (tmp_path / "meta.json").write_text(json.dumps({}), encoding="utf-8")
     with pytest.raises(ValueError):
         resolve_resume(tmp_path)
+
+
+def test_resume_em_chatgpt_nao_forca_nova_conversa(tmp_path):
+    previous = tmp_path / "anterior"
+    previous.mkdir()
+    (previous / "meta.json").write_text(
+        json.dumps({"chat_url": "https://chatgpt.com/c/abc"}), encoding="utf-8")
+    out = tmp_path / "novo"
+    loop = write_loop(tmp_path, FAKE_LOOP_ARGS)
+    spec = tmp_path / "spec.md"
+    spec.write_text("ESPECIFICACAO", encoding="utf-8")
+
+    r = run(spec, tmp_path / "t.py", out, tmp_path / "logs",
+            loop=loop, checker=checker_ok,
+            bridge="chatgpt_bridge.py", resume_from=previous)
+
+    assert r["status"] == "ok"
+    args = json.loads((out / "args.json").read_text(encoding="utf-8"))
+    assert "--chat-url" in args
+    assert args[args.index("--chat-url") + 1] == "https://chatgpt.com/c/abc"
+    assert "--always-new-chat" not in args
+
+
+def test_chatgpt_sem_resume_usa_nova_conversa(tmp_path):
+    out = tmp_path / "novo2"
+    loop = write_loop(tmp_path, FAKE_LOOP_ARGS)
+    spec = tmp_path / "spec.md"
+    spec.write_text("ESPECIFICACAO", encoding="utf-8")
+
+    r = run(spec, tmp_path / "t.py", out, tmp_path / "logs2",
+            loop=loop, checker=checker_ok, bridge="chatgpt_bridge.py")
+
+    assert r["status"] == "ok"
+    args = json.loads((out / "args.json").read_text(encoding="utf-8"))
+    assert "--always-new-chat" in args
 
 
 def test_context_snippets(tmp_path):

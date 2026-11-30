@@ -59,8 +59,13 @@ Se você abrir `out/*.py` "só para conferir" antes da revisão, a economia de t
    Para outro provider: `--bridge deepseek_bridge.py` (ou chatgpt/qwen).
    Para **iterar no mesmo programa** (ajuste de spec/teste), use
    `--resume out_X` — retoma a conversa anterior pelo `chat_url` gravado no
-   `meta.json`, preservando o contexto do código já discutido. Programas
-   diferentes devem começar chat novo: misturar contextos confunde o modelo.
+   `meta.json`, preservando o contexto do código já discutido. Isso vale para
+   **todos os providers**: o forge passa `--chat-url` ao bridge escolhido e
+   não força conversa nova nem no ChatGPT. Programas diferentes devem começar
+   chat novo: misturar contextos confunde o modelo.
+   Ressalva: ChatGPT e Qwen já mostraram limites para distinguir turnos em
+   conversa contínua. Com `--resume` neles, valide o veredito com atenção e
+   volto ao chat novo se a extração começar a devolver código antigo.
 6. **Leia só o veredito**:status, score, rodadas, contagem de testes, ruff,
    segurança. Se `ok`, entregue o caminho. Se `failed`, use `logs_X/err_N.txt`
    (cauda do traceback) para decidir: nova rodada ou revisão manual.

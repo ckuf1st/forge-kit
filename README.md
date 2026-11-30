@@ -71,6 +71,18 @@ python forge.py ../prompts/spec.md --tests ../tests/test_spec.py `
 
 Módulos que executam subprocess precisam de `--no-security` (é o caso do runner do `knowledge_cli`).
 
+Para iterar no mesmo programa, **retome a conversa** em vez de abrir outro chat:
+
+```powershell
+python pipeline/forge.py prompts/spec.md --tests tests/test_spec.py `
+  --out out_v2 --logs logs_v2 --resume out_v1
+```
+
+Funciona para qualquer provider: o forge lê o `chat_url` do `meta.json` anterior
+e passa `--chat-url` ao bridge, sem forçar conversa nova. Programs diferentes
+devem começar chat novo. ChatGPT e Qwen têm histórico de extração instável em
+conversa contínua — se o código devolvido parecer antigo, rode sem `--resume`.
+
 ## Ferramentas geradas
 
 | Ferramenta | Função |
