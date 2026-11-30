@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 loop.py — orquestrador do ciclo: spec -> Gemini (chat web) -> pytest -> revisao.
 

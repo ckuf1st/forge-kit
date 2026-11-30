@@ -24,28 +24,35 @@ skill/      skill portável para OpenCode/Claude (pipeline-forge)
 examples/   amostras
 ```
 
-## Instalação
+## Instalação e login (ponto único)
 
 ```powershell
 python -m pip install playwright ruff pytest
 python -m playwright install chromium
+
+# grava a config e abre a janela de login do provider
+python setup.py --provider gemini --vault "C:/meu/vault" --login
+
+# depois, a qualquer momento:
+python setup.py --check
 ```
+
+`setup.py` é o único ponto de entrada. Ele grava `forge.config.json` (ignorado
+pelo git) com provider, vault e timeout; com `--login` abre a ponte correspondente,
+espera o login automático e termina com um `--dry-run` confirmando a sessão.
+O vault também pode vir da variável `OBSIDIAN_VAULT` em vez de `--vault`.
 
 ## Uso
 
 ```powershell
-# 1) login na ponte (uma vez; perfil persistente)
-cd pipeline
-python gemini_bridge.py --login
+# 1) escreva prompts/minha_spec.md e tests/test_minha_spec.py
 
-# 2) escreva prompts/minha_spec.md e tests/test_minha_spec.py
+# 2) preflight: não gasta cota do chat
+python pipeline/forge.py prompts/minha_spec.md --tests tests/test_minha_spec.py --dry-run
 
-# 3) preflight: não gasta cota do chat
-python forge.py ../prompts/minha_spec.md --tests ../tests/test_minha_spec.py --dry-run
-
-# 4) ciclo completo
-python forge.py ../prompts/minha_spec.md --tests ../tests/test_minha_spec.py `
-  --out ../out_minha --logs ../logs_minha --rounds 3
+# 3) ciclo completo
+python pipeline/forge.py prompts/minha_spec.md --tests tests/test_minha_spec.py `
+  --out out_minha --logs logs_minha --rounds 3
 ```
 
 Saída típica:

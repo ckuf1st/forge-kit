@@ -22,7 +22,7 @@ def summary(caminho) -> dict:
         "erros": [],
     }
 
-    with open(caminho, "r", encoding="utf-8", newline="") as arquivo:
+    with open(caminho, encoding="utf-8", newline="") as arquivo:
         leitor = csv.reader(arquivo)
         try:
             cabecalho = next(leitor)

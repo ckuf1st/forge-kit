@@ -14,20 +14,24 @@ Gera código com um chat web, mantém o código **fora do contexto** e entrega s
 - Usuário pede para escrever `spec.md` + testes para uma tarefa e rodar o ciclo.
 - Usuário quer comparar convergência entre provedores.
 
-## Mapa do sistema (nesta máquina)
+## Mapa do sistema
+
+Ao usar esta skill dentro do repositório `forge-kit`:
 
 ```
-C:\Users\user\tools\gemini_bridge\
-  gemini_bridge.py      ponte -> Gemini (provider confiável)
-  deepseek_bridge.py    ponte -> DeepSeek (parcial)
-  chatgpt_bridge.py     ponte -> ChatGPT (experimental)
-  qwen_bridge.py        ponte -> Qwen (experimental, modo Coder)
-  loop.py               spec -> ponte -> pytest -> ruff -> segurança -> revisão
-  forge.py              preflight(spec) + estilo + contexto opcional -> loop
-  prompts/              specs
-  tests/                testes (o contrato real)
-  reports: out_*/, logs_*/, meta.json
+pipeline/   gemini_bridge.py      ponte -> Gemini (provider confiável)
+            deepseek_bridge.py    ponte -> DeepSeek (parcial)
+            chatgpt_bridge.py     ponte -> ChatGPT (experimental)
+            qwen_bridge.py        ponte -> Qwen (experimental, modo Coder)
+            loop.py               spec -> ponte -> pytest -> ruff -> segurança
+            forge.py              preflight + estilo + contexto -> loop
+prompts/    specs
+tests/      testes (o contrato real)
+out_*/      relatórios por execução (meta.json, round_N/)
 ```
+
+Fora do repositório, adapte os caminhos ao seu checkout. O único caminho
+pessoal configurável é o vault, via `OBSIDIAN_VAULT`.
 
 Se esses arquivos não existirem, crie a estrutura antes de usar o fluxo.
 
