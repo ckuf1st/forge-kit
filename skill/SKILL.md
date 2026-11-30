@@ -1,116 +1,135 @@
 ---
 name: pipeline-forge
-description: Orquestra geração de código em provedores web (Gemini, DeepSeek, ChatGPT, Qwen) com spec + testes + gates + revisão, sem trazer o código gerado para o contexto. Use SEMPRE que o usuário pedir para criar programa via pipeline, economizar token com geração externa, usar forge/bridge/loop, comparar provedores de chat para código, ou escrever spec e testes antes de delegar a um modelo. Mesmo que ele não diga "pipeline" — se a intenção é "mandar outro chat programar e eu só valido", esta skill se aplica.
+description: Cria programas com o chat web do Gemini (ou DeepSeek/ChatGPT/Qwen) e valida localmente com pytest, ruff e gates, sem trazer código gerado para o contexto. Use SEMPRE que o usuário pedir para criar programa via pipeline/forge, economizar token com geração externa, escrever spec e testes antes de delegar a um modelo, retomar uma conversa de geração, publicar o resultado no GitHub ou comparar provedores de chat para código. Mesmo que ele não diga "pipeline" — se a intenção é "mandar outro chat programar e eu só valido", esta skill se aplica.
 ---
 
 # Pipeline Forge
 
-Gera código com um chat web, mantém o código **fora do contexto** e entrega só um veredito compacto. O valor está no contrato: se a spec e os testes estiverem certos, o modelo converge em uma rodada; se estiverem errados, nenhuma quantidade de revisão salva.
+Gera código com um chat web, mantém o código **fora do contexto** e entrega só um veredito compacto. O valor está no contrato: com spec e testes alinhados, o modelo converge em uma rodada; com contrato contraditório, nenhuma revisão resolve.
 
 ## Quando usar
 
-- Usuário quer criar programa "pelo Gemini/DeepSeek/ChatGPT/Qwen" em vez de escrever direto.
-- Usuário quer reduzir consumo de token: medir → indexar → consultar → gerar → testar.
-- Usuário pede para escrever `spec.md` + testes para uma tarefa e rodar o ciclo.
-- Usuário quer comparar convergência entre provedores.
+- Criar programa "pelo Gemini/DeepSeek/ChatGPT/Qwen" em vez de escrever direto.
+- Reduzir token: medir → indexar → consultar → gerar → testar → consolidar.
+- Escrever `spec.md` + testes para uma tarefa e rodar o ciclo.
+- Iterar no mesmo programa retomando a conversa (`--resume`).
+- Publicar os resultados num repositório GitHub com CI.
 
-## Mapa do sistema (nesta máquina)
+## Onde está o sistema
+
+Repositório de referência: `https://github.com/ckuf1st/forge-kit` (público).
 
 ```
-C:\Users\user\tools\gemini_bridge\
-  gemini_bridge.py      ponte -> Gemini (provider confiável)
-  deepseek_bridge.py    ponte -> DeepSeek (parcial)
-  chatgpt_bridge.py     ponte -> ChatGPT (experimental)
-  qwen_bridge.py        ponte -> Qwen (experimental, modo Coder)
-  loop.py               spec -> ponte -> pytest -> ruff -> segurança -> revisão
-  forge.py              preflight(spec) + estilo + contexto opcional -> loop
-  prompts/              specs
-  tests/                testes (o contrato real)
-  reports: out_*/, logs_*/, meta.json
+forge-kit/
+  setup.py        ponto único de config + login
+  pipeline/       gemini_bridge.py, deepseek_bridge.py, chatgpt_bridge.py,
+                  qwen_bridge.py, loop.py, forge.py
+  prompts/        specs
+  tests/          pytest (o contrato real)
+  tools/          programas gerados e validados (13)
+  skill/          esta skill, references e scripts
+  scripts/        validação e utilitários
+  .github/workflows/tests.yml   CI: pytest + ruff + compileall
 ```
 
-Se esses arquivos não existirem, crie a estrutura antes de usar o fluxo.
+Se não houver checkout, use a pasta de trabalho do usuário e crie essa estrutura.
 
 ## Regra de ouro
 
-O código gerado **nunca** entra no contexto do agente. Você lê:
-- o spec e os testes que escreveu;
-- o JSON de veredito do `forge`/`loop` (status, exit, tail curto);
-- um arquivo específico **somente** na revisão manual, quando os gates falharam.
+O código gerado **nunca** entra no contexto do agente na operação normal. Você lê:
+- a spec e os testes que escreveu;
+- o JSON de veredito (status, exit, tail curto);
+- um arquivo específico **somente** na revisão manual, quando um gate falhou.
 
-Se você abrir `out/*.py` "só para conferir" antes da revisão, a economia de token desaparece.
+Abrir `out/*.py` "só para conferir" anula a economia de token.
 
 ## Fluxo padrão
 
-1. **Escreva o spec** em `prompts/<nome>_spec.md`. Use as 7 regras do `spec_check`:
+1. **Setup/login uma vez**: `python setup.py --provider gemini --vault "<path>" --login`.
+   Confirma com `python setup.py --check`. Vale para qualquer provider; o vault
+   também pode vir de `OBSIDIAN_VAULT`.
+2. **Escreva o spec** em `prompts/nome_spec.md` com as sete regras do `spec_check`:
    comando claro, estrutura de retorno com `{` e `:`, tratamento de erro, CLI,
    restrição a stdlib, nome de arquivo, >= 200 caracteres. Evite `etc.`,
-   `robusto`, `adequado`, `melhor`, `simples` — eles são penalizados.
-2. **Escreva os testes primeiro** em `tests/test_<nome>.py`. Eles são o contrato.
-   Revisão obrigatória: cada regra do spec precisa ter um teste; nenhum teste
-   pode contradizer o spec. Esse foi o maior desperdício de rodadas em toda a
-   história do pipeline.
-3. **Preflight**: `python forge.py prompts/X_spec.md --tests tests/test_X.py --dry-run`.
-   Score < 5? Corrija o spec. Não gaste cota do chat.
-4. **Contexto opcional**: se a tarefa depende de arquivos grandes, use o índice
-   do `corpus_query.py` com `--context-index` e `--context-terms` em vez de ler
-   os arquivos. Orçamento típico: 1.200 tokens de trechos.
-5. **Ciclo**: `python forge.py ... --out out_X --logs logs_X --rounds 3`.
-   Para outro provider: `--bridge deepseek_bridge.py` (ou chatgpt/qwen).
-   Para **iterar no mesmo programa** (ajuste de spec/teste), use
-   `--resume out_X` — retoma a conversa anterior pelo `chat_url` gravado no
-   `meta.json`, preservando o contexto do código já discutido. Isso vale para
-   **todos os providers**: o forge passa `--chat-url` ao bridge escolhido e
-   não força conversa nova nem no ChatGPT. Programas diferentes devem começar
-   chat novo: misturar contextos confunde o modelo.
-   Ressalva: ChatGPT e Qwen já mostraram limites para distinguir turnos em
-   conversa contínua. Com `--resume` neles, valide o veredito com atenção e
-   volto ao chat novo se a extração começar a devolver código antigo.
-6. **Leia só o veredito**:status, score, rodadas, contagem de testes, ruff,
-   segurança. Se `ok`, entregue o caminho. Se `failed`, use `logs_X/err_N.txt`
-   (cauda do traceback) para decidir: nova rodada ou revisão manual.
-7. **Revisão manual**: quando o loop não converge, leia o arquivo gerado,
-   corrija, revalide com pytest + ruff e documente a causa.
+   `robusto`, `adequado`, `melhor`, `simples`.
+3. **Escreva os testes primeiro** em `tests/test_nome.py`: cada regra da spec
+   precisa de um teste e nenhum teste pode contradizer a spec. Esse foi o maior
+   desperdício de rodadas já encontrado.
+4. **Preflight**: `python pipeline/forge.py prompts/nome_spec.md --tests tests/test_nome.py --dry-run`.
+   Score < 5? Corrija a spec antes de gastar cota do chat.
+5. **Contexto opcional**: para tarefas que dependem de arquivos grandes, use
+   `corpus_query.py` com `--context-index` e `--context-terms` (orçamento típico
+   1.200 tokens), nunca carregue o arquivo inteiro.
+6. **Ciclo**: `python pipeline/forge.py ... --out out_nome --logs logs_nome --rounds 3`.
+   Outro provider: `--bridge deepseek_bridge.py`. Módulo que executa subprocess:
+   `--no-security`.
+7. **Iterar o mesmo programa**: `--resume out_nome` retoma a conversa pelo
+   `chat_url` do `meta.json`. Vale para **todos os providers** — o forge não força
+   conversa nova nem no ChatGPT. Programa diferente começa chat novo: misturar
+   contextos confunde o modelo. ChatGPT/Qwen têm histórico de extração instável
+   em conversa contínua; se o código parecer antigo, rode sem `--resume`.
+8. **Leia só o veredito**: status, score, rodadas, testes, ruff, segurança. Se
+   falhar, use `logs_nome/err_N.txt` (cauda do traceback) para decidir: nova
+   rodada ou revisão manual.
+9. **Revisão manual**: quando o loop não converge, leia o arquivo, corrija as
+   poucas linhas, revalide com pytest + ruff e documente a causa real.
 
-## Gates (todos precisam passar)
+## Gates
 
-- `pytest`: veredito binário; `-x -q`, timeout padrão 300s.
-- `ruff check`: `resolve_lint()` aplica `--fix` antes de considerar falha. Isso
-  evita rodadas desperdiçadas com estilo. Não desligue sem motivo.
+- `pytest`: veredito binário, `-x -q`, timeout 300s configurável.
+- `ruff`: `resolve_lint()` aplica `--fix` antes de tratar estilo como falha —
+  isso evitou rodadas inteiras desperdiçadas em `I001`/`UP035`.
 - Barreira AST: bloqueia imports de processo/rede e `eval`/`exec`/`compile`;
-  permite escrita/exclusão de arquivos (programas como `media_dedup` precisam).
-  Módulos cuja **função** é executar subprocess (ex.: `kcli_core.py`, um runner)
-  devem ser gerados com `forge.py ... --no-security` — o gate é uma proteção,
-  não uma proibição absoluta.
-- Repetição: hash do conteúdo final da rodada; se idêntico ao anterior, aborta.
-- Histórico: `out_X/round_N/` guarda cada versão **depois** do auto-fix.
+  permite escrita/exclusão de arquivos. Runners legítimos usam `--no-security`.
+- Repetição: hash do código final; idêntico ao anterior aborta.
+- Histórico: `out_nome/round_N/` guarda a versão **depois** do auto-fix.
 
-## Providers — estado real
+## Providers
 
 | Provider | Estado | Uso |
 |---|---|---|
-| Gemini | confiável | padrão; converge em 1 rodada com spec alinhada |
+| Gemini | confiável | padrão; convergiu em 1 rodada com spec alinhada |
 | DeepSeek | parcial | ciclos curtos; falha em specs grandes |
-| ChatGPT | experimental | só prompt único |
-| Qwen | experimental | prompt único, mas exige modo Coder |
+| ChatGPT | experimental | prompt único |
+| Qwen | experimental | prompt único, exige modo Coder |
 
-Detalhes de seletores e marcadores de conclusão em `references/providers.md`.
+Seletores e marcadores de conclusão: `references/providers.md`.
+Causas de falha: `references/failures.md`.
 
-## Falhas conhecidas e causa real
+## Programas já gerados
 
-Antes de trocar heurística por heurística, consulte `references/failures.md`.
-Resumo: CAPTCHA exige espera manual (nunca insista); resposta truncada é o
-sintoma mais comum e quase sempre vem de marcador de conclusão errado;
-`\|` em wikilink do Obsidian e NBSP do Qwen são bugs de extração, não do modelo.
+`vault_index`, `vault_graph`, `vault_daily`, `corpus_query`, `context_budget`,
+`context_slim`, `media_dedup`, `log_triage`, `spec_check`, `fix_links`,
+`outlier_report`, `pipeline_digest` e `knowledge_cli/` (CLI que unifica seis deles).
+Use `pipeline_digest.py` para consolidar execuções; `knowledge_cli.py --tools-dir .. list`
+para ver o catálogo instalado.
 
-## Economia de token
+## Validação e publicação
 
-- `context_budget.py` mede arquivos; `corpus_query.py` devolve trechos.
-- Nunca carregue um corpus inteiro para "contextualizar" uma spec.
-- `pipeline_digest.py` consolida os resultados sem imprimir código.
+Antes de entregar ou publicar:
+
+```powershell
+python -m pytest tests -q
+python -m ruff check --select E4,E7,E9,F,I,UP pipeline tools setup.py
+python -m compileall -q pipeline tools scripts
+```
+
+O CI no GitHub Actions executa exatamente isso em cada push/PR. Para publicar:
+
+```powershell
+git init -q; git add -A; git commit -m "..."
+gh repo create <nome> --private --source . --push
+# sanitize: trocar caminhos pessoais por variáveis, remover perfis e capturas
+gh repo edit <dono>/<nome> --visibility public --accept-visibility-change-consequences
+gh repo edit <dono>/<nome> --add-topic python --add-topic llm --add-topic automation
+```
+
+Sanitização é obrigatória antes de abrir: procurar por `C:\Users\`, e-mail,
+telefone, perfis Chrome e `forge.config.json`. O CI pega caminhos absolutos que
+só funcionam na máquina de origem.
 
 ## Entrega
 
-Ao final, informe: spec/testes usados, provider, rodadas, contagem de testes,
-ruff, caminho do artefato e o que ainda depende de decisão humana. Não inclua
-código gerado na resposta.
+Informe: spec/testes usados, provider, rodadas, contagem de testes, ruff,
+caminho do artefato, validação observada e o que depende de decisão humana.
+Nunca inclua código gerado na resposta.
