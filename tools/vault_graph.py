@@ -1,83 +1,92 @@
 # vault_graph.py
 import argparse
 import json
-import sys
+import re
 from collections import deque
 from pathlib import Path
 
-
-def _normalize_stem(raw_target: str) -> str:
-    without_anchor = raw_target.split("#", 1)[0].strip()
-    basename = without_anchor.rsplit("/", 1)[-1]
-    if basename.lower().endswith(".md"):
-        basename = basename[:-3]
-    return basename.lower()
+INDEX_PREFIXES = ("readme", "indice", "índice", "index")
+NUMBERED_PAGE_PATTERN = re.compile(r"^(pagina|page)[-_ ]?\d+$")
 
 
-def build_graph(index: dict) -> dict:
+def is_index_page(path: str | Path) -> bool:
+    stem = Path(path).stem.lower()
+    if any(stem.startswith(prefix) for prefix in INDEX_PREFIXES):
+        return True
+    return bool(NUMBERED_PAGE_PATTERN.match(stem))
+
+
+def _normalize_link_target(target: str) -> str:
+    without_anchor = target.split("#", 1)[0]
+    filename = without_anchor.rsplit("/", 1)[-1]
+    if filename.lower().endswith(".md"):
+        filename = filename[:-3]
+    return filename.lower()
+
+
+def build_graph(index: dict, exclude_index: bool = False) -> dict:
     notes = index.get("notes")
     if not notes:
         return {"nodes": [], "edges": []}
 
-    unique_paths = sorted(
-        {note["path"] for note in notes if isinstance(note, dict) and "path" in note}
-    )
+    raw_paths = {note["path"] for note in notes if "path" in note}
+    if exclude_index:
+        nodes = sorted(path for path in raw_paths if not is_index_page(path))
+    else:
+        nodes = sorted(raw_paths)
 
+    node_set = set(nodes)
     stems: dict[str, str] = {}
-    for note_path in unique_paths:
-        stem = _normalize_stem(note_path)
-        if stem and stem not in stems:
-            stems[stem] = note_path
+    for node_path in nodes:
+        stem = Path(node_path).stem.lower()
+        if stem not in stems:
+            stems[stem] = node_path
 
     edge_pairs: set[tuple[str, str]] = set()
     for note in notes:
-        if not isinstance(note, dict) or "path" not in note:
+        source_path = note.get("path")
+        if source_path not in node_set:
             continue
-        source_path = note["path"]
-        raw_links = note.get("links") or []
-        for raw_link in raw_links:
-            if not isinstance(raw_link, str):
-                continue
-            target_stem = _normalize_stem(raw_link)
-            target_path = stems.get(target_stem)
+        for raw_link in note.get("links", []):
+            normalized_stem = _normalize_link_target(raw_link)
+            target_path = stems.get(normalized_stem)
             if target_path and target_path != source_path:
                 edge_pairs.add((source_path, target_path))
 
-    sorted_edges = [
+    edges = [
         {"source": source, "target": target}
         for source, target in sorted(edge_pairs)
     ]
-    return {"nodes": unique_paths, "edges": sorted_edges}
+    return {"nodes": nodes, "edges": edges}
 
 
 def metrics(graph: dict) -> dict:
-    nodes: list[str] = list(graph.get("nodes") or [])
-    edges: list[dict] = list(graph.get("edges") or [])
+    nodes: list[str] = graph.get("nodes", [])
+    edges: list[dict[str, str]] = graph.get("edges", [])
 
     neighbors: dict[str, set[str]] = {node: set() for node in nodes}
     for edge in edges:
-        source = edge.get("source")
-        target = edge.get("target")
-        if source in neighbors and target in neighbors and source != target:
+        source = edge["source"]
+        target = edge["target"]
+        if source in neighbors and target in neighbors:
             neighbors[source].add(target)
             neighbors[target].add(source)
 
-    degrees = {node: len(adj) for node, adj in neighbors.items()}
-
     hub_candidates = [
-        (node, degree) for node, degree in degrees.items() if degree >= 2
+        {"path": node, "degree": len(adjacent)}
+        for node, adjacent in neighbors.items()
+        if len(adjacent) >= 2
     ]
-    hub_candidates.sort(key=lambda item: (-item[1], item[0]))
-    hubs = [
-        {"path": node, "degree": degree}
-        for node, degree in hub_candidates[:5]
-    ]
+    hub_candidates.sort(key=lambda item: (-item["degree"], item["path"]))
+    hubs = hub_candidates[:5]
 
-    orphans = sorted(node for node, degree in degrees.items() if degree == 0)
+    orphans = sorted(
+        node for node, adjacent in neighbors.items() if len(adjacent) == 0
+    )
 
     visited: set[str] = set()
-    components: list[list[str]] = []
-    for node in sorted(nodes):
+    raw_components: list[list[str]] = []
+    for node in nodes:
         if node in visited:
             continue
         component: list[str] = []
@@ -86,14 +95,16 @@ def metrics(graph: dict) -> dict:
         while queue:
             current = queue.popleft()
             component.append(current)
-            for adjacent in neighbors[current]:
-                if adjacent not in visited:
-                    visited.add(adjacent)
-                    queue.append(adjacent)
-        component.sort()
-        components.append(component)
+            for neighbor in neighbors[current]:
+                if neighbor not in visited:
+                    visited.add(neighbor)
+                    queue.append(neighbor)
+        raw_components.append(sorted(component))
 
-    components.sort(key=lambda comp: (-len(comp), comp[0]))
+    components = sorted(
+        raw_components,
+        key=lambda component_nodes: (-len(component_nodes), component_nodes[0]),
+    )
 
     summary = {
         "nodes": len(nodes),
@@ -111,74 +122,73 @@ def metrics(graph: dict) -> dict:
 
 
 def mermaid(graph: dict, limit: int = 50) -> str:
-    edges: list[dict] = list(graph.get("edges") or [])
+    edges = graph.get("edges", [])
+    if not edges or limit <= 0:
+        return "graph LR\n"
+
     lines = ["graph LR"]
-    for edge in edges[: max(0, limit)]:
-        source = str(edge["source"]).replace('"', "'")
-        target = str(edge["target"]).replace('"', "'")
-        lines.append(f'  "{source}" --> "{target}"')
+    for edge in edges[:limit]:
+        safe_source = edge["source"].replace('"', "'")
+        safe_target = edge["target"].replace('"', "'")
+        lines.append(f'  "{safe_source}" --> "{safe_target}"')
     return "\n".join(lines) + "\n"
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Gera grafo e métricas a partir de um índice de vault."
-    )
-    parser.add_argument("index_file", help="Caminho para o arquivo INDICE.json")
+    parser = argparse.ArgumentParser(description="Analyze vault link graph.")
+    parser.add_argument("index_file", help="Path to the vault index JSON file.")
     parser.add_argument(
         "--out",
         dest="out_file",
         default=None,
-        help="Arquivo JSON de saída com grafo e métricas",
+        help="Output JSON file path for graph and metrics.",
     )
     parser.add_argument(
         "--mermaid",
         dest="mermaid_file",
         default=None,
-        help="Arquivo .mmd de saída com diagrama Mermaid",
+        help="Output Mermaid diagram file path.",
     )
     parser.add_argument(
         "--top",
-        dest="top",
         type=int,
         default=50,
-        help="Limite máximo de arestas no diagrama Mermaid (padrão: 50)",
+        help="Maximum number of edges in Mermaid output (default: 50).",
+    )
+    parser.add_argument(
+        "--exclude-index",
+        action="store_true",
+        help="Exclude index/README/numbered pages from the graph.",
     )
     return parser.parse_args(argv)
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> None:
     args = _parse_args(argv)
     index_path = Path(args.index_file)
-    if not index_path.is_file():
-        raise FileNotFoundError(f"Arquivo de índice não encontrado: {index_path}")
+    with index_path.open("r", encoding="utf-8") as handle:
+        index_payload = json.load(handle)
 
-    raw_content = index_path.read_text(encoding="utf-8")
-    index_payload = json.loads(raw_content)
-
-    graph_payload = build_graph(index_payload)
-    metrics_payload = metrics(graph_payload)
+    graph = build_graph(index_payload, exclude_index=args.exclude_index)
+    computed_metrics = metrics(graph)
 
     if args.out_file:
         out_path = Path(args.out_file)
-        combined = {"graph": graph_payload, "metrics": metrics_payload}
+        output_payload = {"graph": graph, "metrics": computed_metrics}
         out_path.write_text(
-            json.dumps(combined, indent=2, ensure_ascii=False) + "\n",
+            json.dumps(output_payload, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
 
     if args.mermaid_file:
         mermaid_path = Path(args.mermaid_file)
         mermaid_path.write_text(
-            mermaid(graph_payload, limit=args.top),
+            mermaid(graph, limit=args.top),
             encoding="utf-8",
         )
 
-    sys.stdout.write(
-        json.dumps(metrics_payload["summary"], ensure_ascii=False) + "\n"
-    )
-    return 0
+    print(json.dumps(computed_metrics["summary"], ensure_ascii=False))
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

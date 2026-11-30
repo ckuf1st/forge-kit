@@ -3,15 +3,26 @@ Use apenas biblioteca padrão.
 
 Implemente:
 
-    def build_graph(index: dict) -> dict
+    def is_index_page(path) -> bool
+    def build_graph(index: dict, exclude_index: bool = False) -> dict
     def metrics(graph: dict) -> dict
     def mermaid(graph: dict, limit: int = 50) -> str
 
 `index` e o JSON do `vault_index.py`: tem `notes`, cada um com `path` e
 `links` (lista de alvos de wikilinks).
 
+`is_index_page` recebe um caminho e retorna True se o nome do arquivo sem
+extensao, em minusculas:
+1. comeca com `readme`;
+2. e igual a `indice`, `índice` ou `index`, ou comeca por um desses prefixos;
+3. casa com `^(pagina|page)[-_ ]?\d+$` (paginas numeradas de livro).
+Caso contrario, False.
+
 `build_graph`:
-1. `nodes` = todos os `path`, ordenados e sem duplicatas.
+1. `nodes` = todos os `path`, ordenados e sem duplicatas. Se
+   `exclude_index` for True, remova deste universo as notas para as quais
+   `is_index_page` retorna True — elas nao entram nos nodes nem nas arestas,
+   como origem ou destino.
 2. Para resolver um link: remova a ancora depois de `#`, pegue o ultimo
    componente depois de `/`, remova o sufixo `.md` (case-insensitive) e
    converta para minusculas.
@@ -47,13 +58,14 @@ Implemente:
 CLI:
 
     python vault_graph.py INDICE.json [--out ARQUIVO.json]
-        [--mermaid ARQUIVO.mmd] [--top N]
+        [--mermaid ARQUIVO.mmd] [--top N] [--exclude-index]
 
 - Le o JSON de indice como UTF-8. Arquivo inexistente: `FileNotFoundError`.
 - `--out` escreve `{"graph": graph, "metrics": metrics}` com `indent=2`,
   `ensure_ascii=False`.
 - `--mermaid` escreve o resultado de `mermaid(graph, limit=top)`.
 - `--top` padrao 50.
+- `--exclude-index` passa `exclude_index=True` ao `build_graph`.
 - stdout contem apenas `json.dumps(m["summary"], ensure_ascii=False)`.
 
 Nao escreva explicacoes longas. Apenas o codigo.

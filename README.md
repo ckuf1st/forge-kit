@@ -98,10 +98,16 @@ Grafo do vault (a partir do JSON do `vault_index`):
 
 ```powershell
 python tools/vault_graph.py out/vault_index.json --out out/graph.json --mermaid out/graph.mmd
+
+# remove páginas de índice do grafo (README, índice, index_*, pagina_123, page-12)
+python tools/vault_graph.py out/vault_index.json --exclude-index --out out/graph_clean.json
 ```
 
 Num vault real de 3.485 notas: 10.785 arestas, 535 órfãs, 542 componentes; o
-maior hub tem 642 ligações. O `.mmd` abre direto no Mermaid Live Editor.
+maior hub tem 642 ligações. Com `--exclude-index`: 3.450 nós, 9.815 arestas,
+845 órfãs, 864 componentes — o hub `README.md` some. O filtro é por **nome**;
+índices cujo arquivo tem o título do livro continuam no grafo. O `.mmd` abre
+direto no Mermaid Live Editor.
 
 ## Providers
 

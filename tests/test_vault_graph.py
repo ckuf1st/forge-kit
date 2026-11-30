@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 import vault_graph
-from vault_graph import build_graph, mermaid, metrics
+from vault_graph import build_graph, is_index_page, mermaid, metrics
 
 
 def idx(notes):
@@ -47,6 +47,47 @@ def test_sem_duplicatas():
 
 def test_grafo_vazio():
     assert build_graph(idx([])) == {"nodes": [], "edges": []}
+
+
+def test_is_index_page():
+    assert is_index_page("Livros/README.md") is True
+    assert is_index_page("Livros/índice.md") is True
+    assert is_index_page("Livros/index_geral.md") is True
+    assert is_index_page("Livros/paginas/235471-p138.md") is False
+    assert is_index_page("Livros/pagina_138.md") is True
+    assert is_index_page("Livros/page-12.md") is True
+    assert is_index_page("Livros/Nota normal.md") is False
+
+
+def test_exclude_index():
+    index = idx([
+        note("README.md", ["a"]), note("a.md", ["README"]),
+        note("índice.md", ["a"]), note("solta.md"),
+    ])
+    g = build_graph(index, exclude_index=True)
+    assert g["nodes"] == ["a.md", "solta.md"]
+    assert g["edges"] == []
+
+
+def test_sem_exclude_mantem_index():
+    index = idx([note("README.md", ["a"]), note("a.md")])
+    g = build_graph(index)
+    assert "README.md" in g["nodes"]
+    assert g["edges"] == [{"source": "README.md", "target": "a.md"}]
+
+
+def test_cli_exclude_index(tmp_path):
+    p = tmp_path / "index.json"
+    p.write_text(json.dumps(idx([
+        note("README.md", ["a"]), note("a.md"),
+    ])), encoding="utf-8")
+    out = tmp_path / "g.json"
+    proc = subprocess.run([sys.executable, str(Path(vault_graph.__file__)),
+                           str(p), "--exclude-index", "--out", str(out)],
+                          capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert data["graph"]["nodes"] == ["a.md"]
 
 
 def test_hubs_e_orphans():
