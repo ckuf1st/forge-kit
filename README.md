@@ -4,7 +4,7 @@
 
 Pipeline para gerar código com o chat do Gemini e validar localmente **sem trazer o código gerado para o contexto do agente**. O contrato é simples: você escreve a spec e os testes; o modelo escreve o código; o pytest, o ruff e a barreira de segurança decidem se serve.
 
-**Estado atual:** 13 ferramentas geradas, 17 specs, 230 testes verdes. Gemini é o provider confiável; os demais são experimentais (detalhes abaixo).
+**Estado atual:** 14 ferramentas geradas, 18 specs, 241 testes verdes. Gemini é o provider confiável; os demais são experimentais (detalhes abaixo).
 
 ## Por que existe
 
@@ -103,6 +103,7 @@ conversa contínua — se o código devolvido parecer antigo, rode sem `--resume
 | `fix_links.py` | sugere correções para links quebrados |
 | `outlier_report.py` | detecta outliers por IQR |
 | `pipeline_digest.py` | consolida todas as execuções num relatório |
+| `morning_brief.py` | briefing único a partir dos JSONs diário/digest/triage/budget |
 | `knowledge_cli/` | CLI única que unifica budget, dedup, digest, index, outliers e slim |
 
 ```powershell
@@ -123,11 +124,18 @@ python tools/vault_graph.py out/vault_index.json --exclude-index --out out/graph
 python tools/vault_graph.py out/vault_index.json --exclude-index content
 ```
 
-Briefing diário:
+Briefing diário e briefing consolidado:
 
 ```powershell
-python tools/vault_daily.py "$env:OBSIDIAN_VAULT" --budget 800
+python tools/vault_daily.py "$env:OBSIDIAN_VAULT" --out out/daily.json --budget 800
+python tools/pipeline_digest.py . --out out/digest.json
+python tools/morning_brief.py --daily out/daily.json --digest out/digest.json `
+  --budget-json out/context_budget.json --limit 900
 ```
+
+O `morning_brief.py` aceita também `--triage` e `--out`; os quatro arquivos são
+opcionais e faltando viram `{}`. A saída já está em texto curto, pronta para
+ser enviada pelo Hermes/WhatsApp.
 
 Num vault real de 3.485 notas: 10.785 arestas, 535 órfãs, 542 componentes; o
 maior hub tem 642 ligações. Com `--exclude-index` (por nome): 3.450 nós,
