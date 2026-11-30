@@ -1,0 +1,24 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Instalar dependências
+        run: python -m pip install pytest ruff
+      - name: Pytest
+        run: python -m pytest tests -q --no-header -p no:cacheprovider
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+      - name: Ruff
+        run: python -m ruff check --select E4,E7,E9,F,I,UP pipeline tools setup.py
+      - name: Compilação
+        run: python -m compileall -q pipeline tools scripts

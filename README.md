@@ -1,6 +1,10 @@
 # forge-kit
 
+[![tests](https://github.com/ckuf1st/forge-kit/actions/workflows/tests.yml/badge.svg)](https://github.com/ckuf1st/forge-kit/actions/workflows/tests.yml)
+
 Pipeline para gerar código com o chat do Gemini e validar localmente **sem trazer o código gerado para o contexto do agente**. O contrato é simples: você escreve a spec e os testes; o modelo escreve o código; o pytest, o ruff e a barreira de segurança decidem se serve.
+
+**Estado atual:** 13 ferramentas geradas, 17 specs, 230 testes verdes. Gemini é o provider confiável; os demais são experimentais (detalhes abaixo).
 
 ## Por que existe
 
@@ -65,8 +69,8 @@ Saída típica:
 ### Com outro provider
 
 ```powershell
-python forge.py ../prompts/spec.md --tests ../tests/test_spec.py `
-  --bridge deepseek_bridge.py --out ../out_ds --logs ../logs_ds
+python pipeline/forge.py prompts/spec.md --tests tests/test_spec.py `
+  --bridge deepseek_bridge.py --out out_ds --logs logs_ds
 ```
 
 Módulos que executam subprocess precisam de `--no-security` (é o caso do runner do `knowledge_cli`).
@@ -79,7 +83,7 @@ python pipeline/forge.py prompts/spec.md --tests tests/test_spec.py `
 ```
 
 Funciona para qualquer provider: o forge lê o `chat_url` do `meta.json` anterior
-e passa `--chat-url` ao bridge, sem forçar conversa nova. Programs diferentes
+e passa `--chat-url` ao bridge, sem forçar conversa nova. Programas diferentes
 devem começar chat novo. ChatGPT e Qwen têm histórico de extração instável em
 conversa contínua — se o código devolvido parecer antigo, rode sem `--resume`.
 
@@ -126,11 +130,11 @@ python tools/vault_daily.py "$env:OBSIDIAN_VAULT" --budget 800
 ```
 
 Num vault real de 3.485 notas: 10.785 arestas, 535 órfãs, 542 componentes; o
-maior hub tem 642 ligações. Com `--exclude-index`: 3.450 nós, 9.815 arestas,
-845 órfãs, 864 componentes — o hub `README.md` some. O filtro `--exclude-index content`
-usa densidade de links por palavra e remove só 2 páginas neste vault; o índice
-com 642 links e 35 mil palavras não atinge o limiar. O `.mmd` abre direto no
-Mermaid Live Editor.
+maior hub tem 642 ligações. Com `--exclude-index` (por nome): 3.450 nós,
+9.815 arestas, 845 órfãs, 864 componentes — o hub `README.md` some.
+Com `--exclude-index content` (densidade **ou** 200+ links): 3.478 nós e
+7.186 arestas — o índice longo de 642 links também sai. O `.mmd` abre direto
+no Mermaid Live Editor.
 
 ## Providers
 
@@ -146,10 +150,16 @@ Detalhes de seletores em `skill/references/providers.md`; causas de falha em `sk
 ## Validação
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\audit_all.ps1
+python -m pytest tests -q
+python -m ruff check --select E4,E7,E9,F,I,UP pipeline tools setup.py
+python -m compileall -q pipeline tools scripts
+
+# equivalente em PowerShell:
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\validate_all.ps1
 ```
 
-Roda ruff + pytest de todos os programas e compila o pipeline. Na máquina de origem: 9 programas, 112 testes, todos verdes.
+O GitHub Actions roda pytest, ruff e compilação a cada push/PR (badge no topo).
+Na máquina de origem: **230 testes**, ruff limpo, 13 ferramentas.
 
 ## Contrato de economia de token
 
