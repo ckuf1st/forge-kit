@@ -76,6 +76,7 @@ Módulos que executam subprocess precisam de `--no-security` (é o caso do runne
 | Ferramenta | Função |
 |---|---|
 | `vault_index.py` | indexa notas Markdown: frontmatter, wikilinks, tags, links quebrados |
+| `vault_graph.py` | grafo de wikilinks: hubs, órfãs, componentes conexas e export Mermaid |
 | `corpus_query.py` | recupera trechos de corpora grandes com orçamento de tokens |
 | `context_budget.py` | mede tokens por arquivo e sinaliza os pesados |
 | `context_slim.py` | normaliza whitespace de forma verificável (baixo ganho) |
@@ -92,6 +93,15 @@ cd tools/knowledge_cli
 python knowledge_cli.py --tools-dir .. list
 python knowledge_cli.py --tools-dir .. --path "$env:OBSIDIAN_VAULT" --out-dir .\out doctor
 ```
+
+Grafo do vault (a partir do JSON do `vault_index`):
+
+```powershell
+python tools/vault_graph.py out/vault_index.json --out out/graph.json --mermaid out/graph.mmd
+```
+
+Num vault real de 3.485 notas: 10.785 arestas, 535 órfãs, 542 componentes; o
+maior hub tem 642 ligações. O `.mmd` abre direto no Mermaid Live Editor.
 
 ## Providers
 
