@@ -4,7 +4,8 @@ import sys
 from pathlib import Path
 
 import forge
-from forge import CONTEXT_HEADER, build_prompt, context_snippets, preflight, run
+from forge import (CONTEXT_HEADER, build_prompt, context_snippets, preflight,
+                   resolve_resume, run)
 
 
 class FakeCorpus:
@@ -138,6 +139,25 @@ def test_cli_dry_run(tmp_path):
     assert json.loads(proc.stdout)["status"] == "dry-run"
 
 
+def test_resolve_resume(tmp_path):
+    (tmp_path / "meta.json").write_text(
+        json.dumps({"chat_url": "https://chat.example/c/1"}), encoding="utf-8")
+    assert resolve_resume(tmp_path) == "https://chat.example/c/1"
+
+
+def test_resolve_resume_sem_meta(tmp_path):
+    import pytest
+    with pytest.raises(FileNotFoundError):
+        resolve_resume(tmp_path)
+
+
+def test_resolve_resume_sem_url(tmp_path):
+    import pytest
+    (tmp_path / "meta.json").write_text(json.dumps({}), encoding="utf-8")
+    with pytest.raises(ValueError):
+        resolve_resume(tmp_path)
+
+
 def test_context_snippets(tmp_path):
     idx = tmp_path / "idx.json"
     idx.write_text(json.dumps({"chunks": [], "summary": {"files": 1, "chunks": 0, "tokens": 0}}),
@@ -187,7 +207,7 @@ def test_cli_dry_run_com_contexto(tmp_path):
                     "text": "alpha beta", "tokens": 3}],
         "summary": {"files": 1, "chunks": 1, "tokens": 3},
     }), encoding="utf-8")
-    corpus = Path(__file__).resolve().parents[1] / "tools" / "corpus_query.py"
+    corpus = Path(r"C:\Users\user\tools\corpus_query.py")
     proc = subprocess.run([sys.executable, str(Path(forge.__file__)), str(spec),
                            "--tests", str(tmp_path / "t.py"), "--dry-run",
                            "--context-index", str(idx), "--context-terms", "alpha",

@@ -5,7 +5,8 @@ Implemente:
 
     def is_index_page(path) -> bool
     def detect_index_pages(index: dict, min_links: int = 20,
-                           min_ratio: float = 0.25) -> list[str]
+                           min_ratio: float = 0.25,
+                           dense_min: int = 200) -> list[str]
     def build_graph(index: dict, exclude_index=False) -> dict
     def metrics(graph: dict) -> dict
     def mermaid(graph: dict, limit: int = 50) -> str
@@ -20,10 +21,17 @@ extensao, em minusculas:
 3. casa com `^(pagina|page)[-_ ]?\d+$` (paginas numeradas de livro).
 Caso contrario, False.
 
-`detect_index_pages` encontra indice pelo CONTEUDO: para cada nota,
-`densidade = len(links) / max(words, 1)`. Uma nota e considerada indice se
-`len(links) >= min_links` e `densidade >= min_ratio`. Retorne os `path`
-ordenados. Notas sem `words` ou com `words` 0 sao ignoradas.
+`detect_index_pages` encontra indice pelo CONTEUDO com duas regras:
+
+1. indice curto: `len(links) >= min_links` E
+   `len(links) / max(words, 1) >= min_ratio`;
+2. indice longo: `len(links) >= dense_min`, independente da densidade —
+   um indice de livro com centenas de links e muitas palavras nao tem
+   densidade alta, mas continua sendo um indice.
+
+ Uma nota e considerada indice se satisfizer QUALQUER uma das regras.
+Retorne os `path` ordenados. Notas sem `words` ou com `words` 0 sao ignoradas
+pela regra 1, mas podem entrar pela regra 2.
 
 `build_graph`:
 1. `nodes` = todos os `path`, ordenados e sem duplicatas. O parametro

@@ -97,6 +97,17 @@ def test_detect_index_limiares():
     assert detect_index_pages(index, min_links=20, min_ratio=0.25) == []
 
 
+def test_detect_index_longo():
+    index = idx([make_note("indice_livro.md", 250, 35000),
+                 make_note("normal.md", 20, 300)])
+    assert detect_index_pages(index) == ["indice_livro.md"]
+
+
+def test_detect_index_longo_limiar():
+    index = idx([make_note("quase.md", 199, 35000)])
+    assert detect_index_pages(index) == []
+
+
 def test_exclude_content_e_auto():
     index = idx([
         make_note("indice_livro.md", 30, 60),

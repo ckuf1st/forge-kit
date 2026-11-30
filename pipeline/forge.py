@@ -91,6 +91,17 @@ def preflight(
     }
 
 
+def resolve_resume(directory: Path | str) -> str:
+    """Recupera a URL da conversa de uma execução anterior."""
+    meta_path = Path(directory) / "meta.json"
+    if not meta_path.is_file():
+        raise FileNotFoundError(f"meta.json não encontrado em {directory}")
+    url = json.loads(meta_path.read_text(encoding="utf-8")).get("chat_url", "")
+    if not url:
+        raise ValueError(f"sem chat_url em {meta_path}")
+    return url
+
+
 def _load_corpus_query(corpus_path: Path | str | None = None):
     candidates: list[Path] = []
     if corpus_path is not None:
@@ -188,6 +199,7 @@ def run(
     corpus_path=None,
     bridge=None,
     no_security: bool = False,
+    resume_from: Path | str | None = None,
 ) -> dict:
     spec_file = Path(spec_path)
     if not spec_file.is_file():
@@ -259,6 +271,8 @@ def run(
             cmd.append("--always-new-chat")
     if no_security:
         cmd.append("--no-security")
+    if resume_from:
+        cmd += ["--chat-url", resolve_resume(resume_from)]
 
     completed = subprocess.run(
         cmd,
@@ -302,6 +316,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Ponte a usar (ex.: chatgpt_bridge.py).")
     parser.add_argument("--no-security", action="store_true",
                         help="desliga a barreira AST (para modulos que usam subprocess)")
+    parser.add_argument("--resume", default=None,
+                        help="retoma a conversa de uma execucao anterior (pasta out_*)")
 
     args = parser.parse_args(argv)
 
@@ -322,6 +338,7 @@ def main(argv: list[str] | None = None) -> int:
         corpus_path=args.corpus_query,
         bridge=args.bridge,
         no_security=args.no_security,
+        resume_from=args.resume,
     )
 
     print(json.dumps(result, ensure_ascii=False))

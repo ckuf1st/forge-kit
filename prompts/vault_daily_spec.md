@@ -16,8 +16,9 @@ Implemente:
    Extrair:
    - `title`: frontmatter `title:` se existir, senao o primeiro cabecalho
      `# Titulo`, senao o nome do arquivo sem extensao;
-   - `tags`: lista de hashtags `#tag` no corpo, minusculas, ordenadas, sem
-     duplicatas (ignore linhas que comecam com `#` e blocos ```);
+   - `tags`: reuna `tags:` do frontmatter (aceite `[a, b]` e `a, b`) com
+     hashtags `#tag` no corpo. Minusculas, ordenadas, sem duplicatas.
+     Ignore hashtags em linhas que comecam com `#` e em blocos ```;
    - `words`: quantidade de tokens separados por whitespace do corpo;
    - `preview`: primeiros 160 chars do corpo com whitespace normalizado.
 5. Ordene por `words` decrescente e limite a `limit`.

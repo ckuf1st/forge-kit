@@ -45,6 +45,14 @@ def test_frontmatter_e_hashtags(tmp_path):
     assert r["notes"][0]["tags"] == ["alpha", "beta"]
 
 
+def test_tags_do_frontmatter(tmp_path):
+    make_note(tmp_path, "a.md", "---\ntags: [Alpha, beta]\n---\ncorpo #gamma\n",
+              "2026-11-28")
+    r = collect(tmp_path, "2026-11-28")
+    assert r["notes"][0]["tags"] == ["alpha", "beta", "gamma"]
+    assert r["summary"]["tags"] == 3
+
+
 def test_hashtags_ignora_heading_e_code(tmp_path):
     text = "# Heading\ntexto #ok\n```\n#nao\n```\n"
     make_note(tmp_path, "a.md", text, "2026-11-28")

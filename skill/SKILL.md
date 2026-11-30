@@ -14,24 +14,20 @@ Gera código com um chat web, mantém o código **fora do contexto** e entrega s
 - Usuário pede para escrever `spec.md` + testes para uma tarefa e rodar o ciclo.
 - Usuário quer comparar convergência entre provedores.
 
-## Mapa do sistema
-
-Ao usar esta skill dentro do repositório `forge-kit`:
+## Mapa do sistema (nesta máquina)
 
 ```
-pipeline/   gemini_bridge.py      ponte -> Gemini (provider confiável)
-            deepseek_bridge.py    ponte -> DeepSeek (parcial)
-            chatgpt_bridge.py     ponte -> ChatGPT (experimental)
-            qwen_bridge.py        ponte -> Qwen (experimental, modo Coder)
-            loop.py               spec -> ponte -> pytest -> ruff -> segurança
-            forge.py              preflight + estilo + contexto -> loop
-prompts/    specs
-tests/      testes (o contrato real)
-out_*/      relatórios por execução (meta.json, round_N/)
+C:\Users\user\tools\gemini_bridge\
+  gemini_bridge.py      ponte -> Gemini (provider confiável)
+  deepseek_bridge.py    ponte -> DeepSeek (parcial)
+  chatgpt_bridge.py     ponte -> ChatGPT (experimental)
+  qwen_bridge.py        ponte -> Qwen (experimental, modo Coder)
+  loop.py               spec -> ponte -> pytest -> ruff -> segurança -> revisão
+  forge.py              preflight(spec) + estilo + contexto opcional -> loop
+  prompts/              specs
+  tests/                testes (o contrato real)
+  reports: out_*/, logs_*/, meta.json
 ```
-
-Fora do repositório, adapte os caminhos ao seu checkout. O único caminho
-pessoal configurável é o vault, via `OBSIDIAN_VAULT`.
 
 Se esses arquivos não existirem, crie a estrutura antes de usar o fluxo.
 
@@ -61,6 +57,10 @@ Se você abrir `out/*.py` "só para conferir" antes da revisão, a economia de t
    os arquivos. Orçamento típico: 1.200 tokens de trechos.
 5. **Ciclo**: `python forge.py ... --out out_X --logs logs_X --rounds 3`.
    Para outro provider: `--bridge deepseek_bridge.py` (ou chatgpt/qwen).
+   Para **iterar no mesmo programa** (ajuste de spec/teste), use
+   `--resume out_X` — retoma a conversa anterior pelo `chat_url` gravado no
+   `meta.json`, preservando o contexto do código já discutido. Programas
+   diferentes devem começar chat novo: misturar contextos confunde o modelo.
 6. **Leia só o veredito**:status, score, rodadas, contagem de testes, ruff,
    segurança. Se `ok`, entregue o caminho. Se `failed`, use `logs_X/err_N.txt`
    (cauda do traceback) para decidir: nova rodada ou revisão manual.

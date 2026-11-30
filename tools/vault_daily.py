@@ -24,10 +24,29 @@ def _validate_date(date_str: str | None) -> str:
     return date_str
 
 
-def _parse_frontmatter(text: str) -> tuple[str | None, str]:
+def _strip_quotes(value: str) -> str:
+    cleaned = value.strip()
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in ('"', "'"):
+        return cleaned[1:-1].strip()
+    return cleaned
+
+
+def _parse_frontmatter_tags(raw_value: str) -> list[str]:
+    cleaned = raw_value.strip()
+    if cleaned.startswith("[") and cleaned.endswith("]"):
+        cleaned = cleaned[1:-1]
+    parsed_tags: list[str] = []
+    for part in cleaned.split(","):
+        tag = _strip_quotes(part).lstrip("#").strip().lower()
+        if tag:
+            parsed_tags.append(tag)
+    return parsed_tags
+
+
+def _parse_frontmatter(text: str) -> tuple[str | None, list[str], str]:
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
-        return None, text
+        return None, [], text
 
     end_index: int | None = None
     for idx in range(1, len(lines)):
@@ -36,25 +55,40 @@ def _parse_frontmatter(text: str) -> tuple[str | None, str]:
             break
 
     if end_index is None:
-        return None, text
+        return None, [], text
 
     fm_title: str | None = None
-    for line in lines[1:end_index]:
-        stripped = line.strip()
+    fm_tags: list[str] = []
+    fm_lines = lines[1:end_index]
+    idx = 0
+
+    while idx < len(fm_lines):
+        stripped = fm_lines[idx].strip()
         if stripped.startswith("title:"):
-            raw_title = stripped[len("title:") :].strip()
-            if (
-                len(raw_title) >= 2
-                and raw_title[0] == raw_title[-1]
-                and raw_title[0] in ('"', "'")
-            ):
-                raw_title = raw_title[1:-1].strip()
+            raw_title = _strip_quotes(stripped[len("title:") :])
             if raw_title:
                 fm_title = raw_title
-            break
+        elif stripped.startswith("tags:"):
+            raw_tags = stripped[len("tags:") :].strip()
+            if raw_tags:
+                fm_tags.extend(_parse_frontmatter_tags(raw_tags))
+            else:
+                next_idx = idx + 1
+                while next_idx < len(fm_lines):
+                    next_line = fm_lines[next_idx]
+                    next_stripped = next_line.strip()
+                    if next_line.startswith((" ", "\t")) and next_stripped.startswith("-"):
+                        item = _strip_quotes(next_stripped[1:]).lstrip("#").strip().lower()
+                        if item:
+                            fm_tags.append(item)
+                        next_idx += 1
+                    else:
+                        break
+                idx = next_idx - 1
+        idx += 1
 
     body = "\n".join(lines[end_index + 1 :])
-    return fm_title, body
+    return fm_title, fm_tags, body
 
 
 def _extract_heading(body: str) -> str | None:
@@ -73,9 +107,9 @@ def _extract_heading(body: str) -> str | None:
     return None
 
 
-def _extract_tags(body: str) -> list[str]:
+def _extract_body_tags(body: str) -> list[str]:
     in_fence = False
-    found_tags: set[str] = set()
+    found_tags: list[str] = []
     for line in body.splitlines():
         stripped = line.lstrip()
         if stripped.startswith("```"):
@@ -84,8 +118,8 @@ def _extract_tags(body: str) -> list[str]:
         if in_fence or stripped.startswith("#"):
             continue
         for match in TAG_PATTERN.finditer(line):
-            found_tags.add(match.group(1).lower())
-    return sorted(found_tags)
+            found_tags.append(match.group(1).lower())
+    return found_tags
 
 
 def collect(root: str | os.PathLike[str], date: str | None = None, limit: int = 20) -> dict:
@@ -120,9 +154,9 @@ def collect(root: str | os.PathLike[str], date: str | None = None, limit: int = 
             with full_path.open("r", encoding="utf-8", errors="replace") as handle:
                 raw_content = handle.read(4000)
 
-            fm_title, body = _parse_frontmatter(raw_content)
+            fm_title, fm_tags, body = _parse_frontmatter(raw_content)
             title = fm_title or _extract_heading(body) or full_path.stem
-            tags = _extract_tags(body)
+            combined_tags = sorted(set(fm_tags) | set(_extract_body_tags(body)))
             tokens = body.split()
             word_count = len(tokens)
             preview = " ".join(tokens)[:160]
@@ -132,7 +166,7 @@ def collect(root: str | os.PathLike[str], date: str | None = None, limit: int = 
                 {
                     "path": rel_path,
                     "title": title,
-                    "tags": tags,
+                    "tags": combined_tags,
                     "words": word_count,
                     "preview": preview,
                 }
