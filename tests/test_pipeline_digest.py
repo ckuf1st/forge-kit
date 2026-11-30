@@ -90,6 +90,76 @@ def test_digest(tmp_path):
     assert d["summary"] == {"runs": 1, "tests_passed": 5, "tests_failed": 0}
 
 
+def test_latest_filtra_por_nome(tmp_path):
+    make_run(tmp_path, "x", {"timestamp": "20261128_120000"})
+    make_run(tmp_path, "x", {"timestamp": "20261129_120000"})
+    make_run(tmp_path, "y", {"timestamp": "20261128_130000"})
+    r = digest(tmp_path, latest=True)
+    assert len(r["runs"]) == 2
+    assert [e["timestamp"] for e in r["runs"]] == [
+        "20261128_130000", "20261129_120000"
+    ]
+    assert r["summary"]["runs"] == 2
+
+
+def test_latest_summary_dos_selecionados(tmp_path):
+    make_run(tmp_path, "x", {"timestamp": "20261128_120000"},
+             {"pytest_1.log": "20 passed in 1s\n"})
+    make_run(tmp_path, "x", {"timestamp": "20261129_120000"},
+             {"pytest_1.log": "10 passed, 1 failed in 1s\n"})
+    r = digest(tmp_path, latest=True)
+    assert r["summary"]["tests_passed"] == 10
+    assert r["summary"]["tests_failed"] == 1
+
+
+def test_latest_empate_pegha_ultimo(tmp_path):
+    make_run(tmp_path, "x", {"timestamp": "20261128_120000", "chars": 1})
+    make_run(tmp_path, "x", {"timestamp": "20261128_120000", "chars": 2})
+    assert digest(tmp_path, latest=True)["runs"][0]["chars"] == 2
+
+
+def test_cli_latest(tmp_path):
+    make_run(tmp_path, "x", {"timestamp": "20261128_120000"})
+    make_run(tmp_path, "x", {"timestamp": "20261129_120000"})
+    proc = subprocess.run([sys.executable, str(Path(pipeline_digest.__file__)),
+                           str(tmp_path), "--latest"],
+                          capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["runs"] == 1
+
+
+def test_last_counts(tmp_path):
+    make_run(tmp_path, "x", {"timestamp": "20261128_120000"}, {
+        "pytest_1.log": "20 passed in 1s\n",
+        "pytest_2.log": "10 passed, 1 failed in 1s\n",
+    })
+    r = scan_runs(tmp_path)[0]
+    assert (r["last_passed"], r["last_failed"]) == (10, 1)
+    assert (r["tests_passed"], r["tests_failed"]) == (30, 1)
+
+
+def test_final_summary(tmp_path):
+    make_run(tmp_path, "x", {"timestamp": "20261128_120000"}, {
+        "pytest_1.log": "20 passed in 1s\n",
+        "pytest_2.log": "10 passed, 1 failed in 1s\n",
+    })
+    r = digest(tmp_path, final=True)
+    assert r["summary"]["tests_passed"] == 10
+    assert r["summary"]["tests_failed"] == 1
+
+
+def test_cli_final(tmp_path):
+    make_run(tmp_path, "x", {"timestamp": "20261128_120000"}, {
+        "pytest_1.log": "20 passed in 1s\n",
+        "pytest_2.log": "10 passed, 1 failed in 1s\n",
+    })
+    proc = subprocess.run([sys.executable, str(Path(pipeline_digest.__file__)),
+                           str(tmp_path), "--final"],
+                          capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout) == {"runs": 1, "tests_passed": 10, "tests_failed": 1}
+
+
 def test_raiz_inexistente(tmp_path):
     import pytest
     with pytest.raises(FileNotFoundError):
@@ -103,6 +173,20 @@ def test_cli(tmp_path):
                           capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, proc.stderr
     assert json.loads(proc.stdout)["runs"] == 1
+
+
+def test_cli_combina_latest_e_final(tmp_path):
+    make_run(tmp_path, "x", {"timestamp": "20261128_120000"}, {
+        "pytest_1.log": "20 passed in 1s\n",
+    })
+    make_run(tmp_path, "x", {"timestamp": "20261129_120000"}, {
+        "pytest_1.log": "10 passed, 1 failed in 1s\n",
+    })
+    proc = subprocess.run([sys.executable, str(Path(pipeline_digest.__file__)),
+                           str(tmp_path), "--latest", "--final"],
+                          capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout) == {"runs": 1, "tests_passed": 10, "tests_failed": 1}
 
 
 def test_cli_com_out(tmp_path):

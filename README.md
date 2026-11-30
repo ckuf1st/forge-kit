@@ -129,6 +129,9 @@ Briefing diário e briefing consolidado:
 ```powershell
 python tools/vault_daily.py "$env:OBSIDIAN_VAULT" --out out/daily.json --budget 800
 python tools/pipeline_digest.py . --out out/digest.json
+
+# saúde atual: só a última execução de cada programa, usando a última rodada
+python tools/pipeline_digest.py . --latest --final
 python tools/morning_brief.py --daily out/daily.json --digest out/digest.json `
   --budget-json out/context_budget.json --limit 900
 ```

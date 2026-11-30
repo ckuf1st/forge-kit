@@ -10,6 +10,7 @@ from typing import Any
 
 PASSED_PATTERN = re.compile(r"(\d+)\s+passed")
 FAILED_PATTERN = re.compile(r"(\d+)\s+(?:failed|error)")
+PYTEST_LOG_PATTERN = re.compile(r"^pytest_(\d+)\.log$")
 
 
 def _infer_provider(dir_name: str) -> str:
@@ -31,6 +32,16 @@ def _read_metadata(meta_path: Path) -> dict[str, Any]:
         return {}
 
 
+def _count_pytest_results(content: str) -> tuple[int, int]:
+    passed_count = sum(
+        int(match.group(1)) for match in PASSED_PATTERN.finditer(content)
+    )
+    failed_count = sum(
+        int(match.group(1)) for match in FAILED_PATTERN.finditer(content)
+    )
+    return passed_count, failed_count
+
+
 def _parse_logs(logs_dir: Path) -> dict[str, int]:
     metrics = {
         "tests_passed": 0,
@@ -38,6 +49,8 @@ def _parse_logs(logs_dir: Path) -> dict[str, int]:
         "err_files": 0,
         "ruff_auto": 0,
         "ruff_issues": 0,
+        "last_passed": 0,
+        "last_failed": 0,
     }
     if not logs_dir.is_dir():
         return metrics
@@ -46,6 +59,7 @@ def _parse_logs(logs_dir: Path) -> dict[str, int]:
         1 for entry in logs_dir.glob("err_*.txt") if entry.is_file()
     )
 
+    highest_pytest_round = -1
     for log_file in logs_dir.iterdir():
         if not log_file.is_file():
             continue
@@ -55,10 +69,17 @@ def _parse_logs(logs_dir: Path) -> dict[str, int]:
             continue
 
         if log_file.name.startswith("pytest_") and log_file.suffix == ".log":
-            for match in PASSED_PATTERN.finditer(content):
-                metrics["tests_passed"] += int(match.group(1))
-            for match in FAILED_PATTERN.finditer(content):
-                metrics["tests_failed"] += int(match.group(1))
+            passed_count, failed_count = _count_pytest_results(content)
+            metrics["tests_passed"] += passed_count
+            metrics["tests_failed"] += failed_count
+
+            round_match = PYTEST_LOG_PATTERN.match(log_file.name)
+            if round_match:
+                round_number = int(round_match.group(1))
+                if round_number > highest_pytest_round:
+                    highest_pytest_round = round_number
+                    metrics["last_passed"] = passed_count
+                    metrics["last_failed"] = failed_count
 
         for line in content.splitlines():
             lower_line = line.lower()
@@ -105,6 +126,8 @@ def scan_runs(root: str | Path) -> list[dict[str, Any]]:
                 "err_files": log_metrics["err_files"],
                 "ruff_auto": log_metrics["ruff_auto"],
                 "ruff_issues": log_metrics["ruff_issues"],
+                "last_passed": log_metrics["last_passed"],
+                "last_failed": log_metrics["last_failed"],
             }
         )
 
@@ -112,8 +135,30 @@ def scan_runs(root: str | Path) -> list[dict[str, Any]]:
     return runs
 
 
-def digest(root: str | Path) -> dict[str, Any]:
+def digest(
+    root: str | Path,
+    latest: bool = False,
+    final: bool = False,
+) -> dict[str, Any]:
     runs = scan_runs(root)
+    if latest:
+        latest_by_name: dict[str, dict[str, Any]] = {}
+        for run in runs:
+            name = run["name"]
+            existing = latest_by_name.get(name)
+            if existing is None or run["timestamp"] >= existing["timestamp"]:
+                latest_by_name[name] = run
+        runs = sorted(latest_by_name.values(), key=lambda entry: entry["timestamp"])
+
+    if final:
+        processed_runs: list[dict[str, Any]] = []
+        for run in runs:
+            updated_run = dict(run)
+            updated_run["tests_passed"] = updated_run["last_passed"]
+            updated_run["tests_failed"] = updated_run["last_failed"]
+            processed_runs.append(updated_run)
+        runs = processed_runs
+
     summary = {
         "runs": len(runs),
         "tests_passed": sum(run["tests_passed"] for run in runs),
@@ -133,9 +178,23 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Caminho do arquivo JSON de saida completo.",
     )
+    parser.add_argument(
+        "--latest",
+        action="store_true",
+        help="Considera apenas a execucao mais recente de cada programa.",
+    )
+    parser.add_argument(
+        "--final",
+        action="store_true",
+        help="Usa os resultados da ultima rodada de pytest de cada execucao.",
+    )
     parsed_args = parser.parse_args(argv)
 
-    report = digest(parsed_args.raiz)
+    report = digest(
+        parsed_args.raiz,
+        latest=parsed_args.latest,
+        final=parsed_args.final,
+    )
     if parsed_args.out_file:
         out_path = Path(parsed_args.out_file)
         out_path.write_text(
