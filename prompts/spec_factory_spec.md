@@ -4,53 +4,53 @@ Use apenas biblioteca padrão.
 Implemente:
 
     def normalize_task(description: str) -> str
+    def slugify(description: str) -> str
     def build_spec(description: str, name: str = "program") -> str
     def build_tests(description: str, name: str = "program") -> str
+    def preflight(spec_text: str, tests_text: str,
+                  spec_checker=None, min_score: int = 5) -> dict
     def create_project(description: str, out_dir, name: str | None = None,
-                       spec_checker=None) -> dict
+                       spec_checker=None, run_preflight: bool = False) -> dict
 
-`normalize_task`:
-- remova espaços nas bordas e colapse múltiplos espaços em um só;
-- se o resultado for vazio, levante `ValueError`.
+`normalize_task`: strip e colapse espacos. Vazio -> ValueError.
 
-`build_spec` use `normalize_task(description)` e retorne um texto de
-especificação com:
-- primeira linha `# spec.md`;
-- menção ao arquivo `{name}.py`;
-- menção ao comando `python {name}.py`;
-- bloco de estrutura de retorno com `{` e `:`;
-- tratamento de erro com `FileNotFoundError` ou `ValueError`;
-- restrição a `biblioteca padrão`;
-- pelo menos 200 caracteres.
+`slugify`: apenas [a-z0-9_], no maximo 30 chars, default "program" se vazio.
 
-`build_tests` use `normalize_task(description)` e retorne um esqueleto
-`pytest` com `import pytest`, `from {name} import ...` e pelo menos um
-`def test_...`.
+`build_spec` e `build_tests`: mesmas regras da versao anterior, com
+estrutura do spec_check (score >= 5) e pelo menos 7 regras.
+
+`preflight`:
+1. se `spec_checker` for None, retorne
+   `{"score": None, "ready": True, "issues": [], "tests": 0,
+    "weak_tests": []}`.
+2. chame `spec_checker(spec_text)` e use `score` e `issues`.
+3. analise os testes com `ast`: conte funcoes `test_*`.
+4. `weak_tests`: nomes de testes cujo tokens (palavras de 3+ letras, sem
+   "test") nao aparecem no spec (minusculas).
+5. `ready` = `score is None or (score >= min_score and not weak_tests)`.
+6. retorne `{"score": int|None, "ready": bool, "issues": list[str],
+    "tests": int, "weak_tests": list[str]}`.
 
 `create_project`:
-1. normalize a descrição;
-2. se `name` for None, derive o slug da descrição (apenas `[a-z0-9_]`,
-   no máximo 30 chars, default `"program"` se vazio);
-3. crie `out_dir` (mkdir -p);
-4. escreva `spec.md` e `test_{name}.py`;
-5. se `spec_checker` for chamável, chame com o texto da spec e use
-   `score` e `issues`;
-6. se `spec_checker` for None, `score` é None e `issues` é `[]`;
-7. `ready` é True quando `score is None or score >= 5`;
-8. retorne
-   `{"spec_path": str, "test_path": str, "score": int | None,
-    "ready": bool, "issues": list[str]}`.
+1. normalize e slugify.
+2. crie `out_dir`.
+3. escreva `spec.md` e `test_{name}.py`.
+4. `preflight` eh executado apenas se `run_preflight=True` ou se
+   `spec_checker` for fornecido.
+5. retorne
+   `{"spec_path": str, "test_path": str, "score": ..., "ready": bool,
+    "issues": list[str], "preflight": dict}`.
 
 CLI:
 
     python spec_factory.py "DESCRICAO" [--name NOME] [--out-dir DIR]
-        [--spec-check PATH]
+        [--spec-check PATH] [--preflight] [--min-score N]
 
-- `--out-dir` padrão `out`.
-- `--spec-check` carrega `check(text)` de um arquivo Python; ausente, usa
-  `None`.
+- `--preflight` executa a checagem completa.
+- Sem `--spec-check`, score None e ready True.
+- `--spec-check` carrega `check(text)` de um arquivo.
 - stdout contem apenas `json.dumps(resultado, ensure_ascii=False)`.
-- exit 0 se `ready`, 1 caso contrário.
-- descrição vazia ou arquivo de spec-check inexistente: propague o erro.
+- exit 0 se `ready`, 1 caso contrario.
+- descricao vazia ou arquivo inexistente: propague o erro.
 
 Apenas o codigo.

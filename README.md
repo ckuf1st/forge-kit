@@ -4,7 +4,7 @@
 
 Pipeline para gerar código com o chat do Gemini e validar localmente **sem trazer o código gerado para o contexto do agente**. O contrato é simples: você escreve a spec e os testes; o modelo escreve o código; o pytest, o ruff e a barreira de segurança decidem se serve.
 
-**Estado atual:** 15 ferramentas geradas, 19 specs, 253 testes verdes. Gemini é o provider confiável; os demais são experimentais (detalhes abaixo).
+**Estado atual:** 15 ferramentas geradas, 19 specs, 288 testes verdes. Gemini é o provider confiável; os demais são experimentais (detalhes abaixo).
 
 ## Por que existe
 
@@ -174,7 +174,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\validate_all.ps1
 ```
 
 O GitHub Actions roda pytest, ruff e compilação a cada push/PR (badge no topo).
-Na máquina de origem: **230 testes**, ruff limpo, 13 ferramentas.
+Na máquina de origem: **288 testes**, ruff limpo, 15 ferramentas.
 
 ## Contrato de economia de token
 
