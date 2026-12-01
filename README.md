@@ -96,7 +96,7 @@ conversa contínua — se o código devolvido parecer antigo, rode sem `--resume
 | `vault_daily.py` | briefing das notas modificadas num dia, com orçamento de tokens |
 | `vault_health.py` | score 0-100 do vault: links, órfãs, fragmentação, tags e arquivos grandes |
 | `corpus_query.py` | recupera trechos de corpora grandes com orçamento de tokens |
-| `context_budget.py` | mede tokens por arquivo e sinaliza os pesados |
+| `context_budget.py` | mede tokens por arquivo (última medição: 21.748 `.md`, 28,9M tokens, 1.605 acima de 2.000) |
 | `context_slim.py` | normaliza whitespace de forma verificável (baixo ganho) |
 | `media_dedup.py` | encontra duplicatas por hash, com dry-run |
 | `log_triage.py` | agrupa erros de log por assinatura |
