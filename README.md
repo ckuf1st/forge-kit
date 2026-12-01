@@ -141,12 +141,13 @@ O `morning_brief.py` aceita também `--triage` e `--out`; os quatro arquivos sã
 opcionais e faltando viram `{}`. A saída já está em texto curto, pronta para
 ser enviada pelo Hermes/WhatsApp.
 
-Num vault real de 3.485 notas: 10.785 arestas, 535 órfãs, 542 componentes; o
-maior hub tem 642 ligações. Com `--exclude-index` (por nome): 3.450 nós,
-9.815 arestas, 845 órfãs, 864 componentes — o hub `README.md` some.
-Com `--exclude-index content` (densidade **ou** 200+ links): 3.478 nós e
-7.186 arestas — o índice longo de 642 links também sai. O `.mmd` abre direto
-no Mermaid Live Editor.
+Num vault real de 21.748 notas (incluindo `_duplicatas_antigas_Livros`): 82.907
+arestas, 537 órfãs, 633 componentes; o maior hub tem 1.927 ligações.
+Com `--exclude-index` (por nome): 21.672 nós, 52.830 arestas, 847 órfãs,
+955 componentes — o hub `README.md` some.
+Com `--exclude-index content` (densidade **ou** 200+ links): 21.705 nós,
+53.716 arestas, 536 órfãs, 632 componentes. O `.mmd` abre direto no Mermaid
+Live Editor.
 
 ## Providers
 
