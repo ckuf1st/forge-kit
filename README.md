@@ -94,6 +94,7 @@ conversa contínua — se o código devolvido parecer antigo, rode sem `--resume
 | `vault_index.py` | indexa notas Markdown: frontmatter, wikilinks, tags, links quebrados |
 | `vault_graph.py` | grafo de wikilinks: hubs, órfãs, componentes conexas e export Mermaid |
 | `vault_daily.py` | briefing das notas modificadas num dia, com orçamento de tokens |
+| `morning_brief.py` | briefing consolidado de vault, pipeline, erros e contexto pesado |
 | `vault_health.py` | score 0-100 do vault: links, órfãs, fragmentação, tags e arquivos grandes |
 | `spec_factory.py` | gera spec + testes alinhados a partir de uma descrição curta |
 | `corpus_query.py` | recupera trechos de corpora grandes com orçamento de tokens |
