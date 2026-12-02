@@ -4,7 +4,7 @@
 
 Pipeline para gerar código com o chat do Gemini e validar localmente **sem trazer o código gerado para o contexto do agente**. O contrato é simples: você escreve a spec e os testes; o modelo escreve o código; o pytest, o ruff e a barreira de segurança decidem se serve.
 
-**Estado atual:** 19 ferramentas geradas, 23 specs, 337 testes verdes. Gemini é o provider confiável; os demais são experimentais (detalhes abaixo).
+**Estado atual:** 20 ferramentas geradas, 24 specs, 348 testes verdes. Gemini é o provider confiável; os demais são experimentais (detalhes abaixo).
 
 ## Por que existe
 
@@ -97,6 +97,7 @@ conversa contínua — se o código devolvido parecer antigo, rode sem `--resume
 | `morning_brief.py` | briefing consolidado de vault, pipeline, erros e contexto pesado |
 | `vault_health.py` | score 0-100 do vault: links, órfãs, fragmentação, tags e arquivos grandes |
 | `review_queue.py` | fila priorizada de revisão (órfãs, links quebrados, tags, arquivos grandes) |
+| `orphan_linker.py` | sugere/aplica links para notas órfãs por similaridade (Jaccard título+tags) |
 | `frontmatter_fix.py` | normaliza frontmatter (tags, chaves vazias, duplicatas) com dry-run/apply |
 | `spec_factory.py` | gera spec + testes alinhados a partir de uma descrição curta |
 | `corpus_query.py` | recupera trechos de corpora grandes com orçamento de tokens |
@@ -178,7 +179,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\validate_all.ps1
 ```
 
 O GitHub Actions roda pytest, ruff e compilação a cada push/PR (badge no topo).
-Na máquina de origem: **337 testes**, ruff limpo, 19 ferramentas.
+Na máquina de origem: **348 testes**, ruff limpo, 20 ferramentas.
 
 ## Contrato de economia de token
 
