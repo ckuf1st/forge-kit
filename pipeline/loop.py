@@ -112,6 +112,85 @@ def resolve_lint(files: list[str]) -> tuple[int | None, str, int]:
     return after_code, after_out, fixes
 
 
+
+
+def _expected_module_names(spec_path: str, tests_path: str) -> list[str]:
+    names: list[str] = []
+    try:
+        spec = Path(spec_path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        spec = ""
+    for m in re.finditer(r"`([A-Za-z0-9_./\\-]+\.py)`", spec):
+        n = Path(m.group(1)).stem
+        if n and n not in names:
+            names.append(n)
+    for m in re.finditer(r"^#\s*([A-Za-z0-9_./\\-]+\.py)\s*$", spec, re.M):
+        n = Path(m.group(1)).stem
+        if n and n not in names:
+            names.append(n)
+    tests_dir = Path(tests_path)
+    test_files = [tests_dir] if tests_dir.is_file() else list(tests_dir.rglob("test_*.py"))
+    for tf in test_files:
+        try:
+            t = tf.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for m in re.finditer(r"^\s*(?:from|import)\s+([A-Za-z_][A-Za-z0-9_]*)", t, re.M):
+            n = m.group(1)
+            if n not in names and n not in {"pytest", "sys", "os", "json", "pathlib", "subprocess", "re"}:
+                names.append(n)
+    return names
+
+
+def recover_expected_files(out_dir: Path, files: list[str], spec_path: str, tests_path: str) -> list[str]:
+    """Fallback: se o arquivo esperado nao foi salvo, tenta recuperar de block_*."""
+    expected = _expected_module_names(spec_path, tests_path)
+    if not expected:
+        return files
+    existing = {Path(f).name for f in files if Path(f).is_file()}
+    missing = [n for n in expected if f"{n}.py" not in existing]
+    if not missing:
+        return files
+    candidates = []
+    for pth in sorted(out_dir.glob("block_*.*")):
+        if pth.suffix.lower() not in (".py", ".txt"):
+            continue
+        try:
+            txt = pth.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        pyish = int(bool(re.search(r"^\s*(def|class|import|from)\s", txt, re.M)))
+        candidates.append((pyish, len(txt), pth, txt))
+    if not candidates:
+        return files
+    candidates.sort(reverse=True)
+    new_files = list(files)
+    for mod in missing:
+        target = out_dir / f"{mod}.py"
+        if target.exists():
+            continue
+        pick = None
+        for c in candidates:
+            if c[2].exists():
+                pick = c
+                break
+        if pick is None:
+            continue
+        _, _, src, txt = pick
+        target.write_text(txt, encoding="utf-8")
+        new_files.append(str(target))
+        print(f"  recuperado: {src.name} -> {target.name}")
+        candidates = [c for c in candidates if c[2] != src]
+    meta_path = out_dir / "meta.json"
+    if meta_path.exists():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta["files"] = new_files
+            meta["recovered"] = True
+            meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+    return new_files
 def snapshot_round(files: list[str], out_dir: Path, round_no: int) -> str:
     """Congela a versao final da rodada e devolve o hash do conteudo."""
     snap = out_dir / f"round_{round_no}"
@@ -248,6 +327,7 @@ def main(argv=None) -> int:
         else:
             files = []
 
+        files = recover_expected_files(out_dir, files, args.spec, args.tests)
         print(f"  recebido: {len(files)} arquivo(s) -> {out_dir}")
 
         lint_code, lint_out, fixes = ((None, "", 0) if args.no_lint

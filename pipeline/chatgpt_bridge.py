@@ -194,11 +194,16 @@ def sanitize_name(name: str) -> str | None:
     return "/".join(parts)
 
 
+RE_BARE_FILENAME = re.compile(
+    rf"^\s*([A-Za-z0-9_./\\-]+\.(?:{CODE_EXTS}))\s*$"
+)
+
+
 def guess_filename(block_text: str, lang: str, index: int) -> str:
     """Descobre o nome do arquivo pelo proprio bloco, ou gera um generico."""
-    lines = [ln for ln in block_text.splitlines() if ln.strip()][:3]
+    lines = [ln for ln in block_text.splitlines() if ln.strip()][:10]
     for ln in lines:
-        for rx in (RE_NAME_COMMENT, RE_NAME_HEADING, RE_NAME_BACKTICK):
+        for rx in (RE_NAME_COMMENT, RE_NAME_HEADING, RE_NAME_BACKTICK, RE_BARE_FILENAME):
             m = rx.match(ln)
             if m:
                 safe = sanitize_name(m.group(1))

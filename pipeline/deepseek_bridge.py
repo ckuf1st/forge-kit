@@ -180,11 +180,16 @@ def sanitize_name(name: str) -> str | None:
     return "/".join(parts)
 
 
+RE_BARE_FILENAME = re.compile(
+    rf"^\s*([A-Za-z0-9_./\\-]+\.(?:{CODE_EXTS}))\s*$"
+)
+
+
 def guess_filename(block_text: str, lang: str, index: int) -> str:
     """Descobre o nome do arquivo pelo proprio bloco, ou gera um generico."""
-    lines = [ln for ln in block_text.splitlines() if ln.strip()][:3]
+    lines = [ln for ln in block_text.splitlines() if ln.strip()][:10]
     for ln in lines:
-        for rx in (RE_NAME_COMMENT, RE_NAME_HEADING, RE_NAME_BACKTICK):
+        for rx in (RE_NAME_COMMENT, RE_NAME_HEADING, RE_NAME_BACKTICK, RE_BARE_FILENAME):
             m = rx.match(ln)
             if m:
                 safe = sanitize_name(m.group(1))
@@ -466,6 +471,59 @@ class Bridge:
         print("ERRO: informe --prompt, --prompt-file ou --followup-file.", file=sys.stderr)
         return None
 
+    def _expected_names_from_prompt(self, prompt: str) -> list[str]:
+        names: list[str] = []
+        for m in re.finditer(rf"`([A-Za-z0-9_./\\-]+\.(?:{CODE_EXTS}))`", prompt):
+            safe = sanitize_name(m.group(1))
+            if safe and safe not in names:
+                names.append(safe)
+        for m in re.finditer(rf"^\s*#\s*([A-Za-z0-9_./\\-]+\.(?:{CODE_EXTS}))\s*$", prompt, re.M):
+            safe = sanitize_name(m.group(1))
+            if safe and safe not in names:
+                names.append(safe)
+        return names
+
+    def _recover_block_names(self, written: list[str], prompt: str, data: dict) -> list[str]:
+        if not written:
+            return written
+        paths = [Path(p) for p in written]
+        generic = [p for p in paths if re.match(r"^block_\d+\.", p.name)]
+        if not generic:
+            return written
+        expected = self._expected_names_from_prompt(prompt)
+        py_expected = [n for n in expected if n.lower().endswith(".py")]
+        if len(py_expected) == 1:
+            target_name = py_expected[0]
+            candidates = [p for p in paths if p.suffix.lower() in (".py", ".txt")]
+            if candidates:
+                def score(pth: Path) -> tuple[int, int]:
+                    try:
+                        txt = pth.read_text(encoding="utf-8", errors="replace")
+                    except OSError:
+                        txt = ""
+                    pyish = int(bool(re.search(r"^\s*(def|class|import|from)\s", txt, re.M)))
+                    return (pyish, len(txt))
+                best = max(candidates, key=score)
+                target = self.out_dir / target_name
+                if not target.exists() or self.args.overwrite:
+                    try:
+                        content = best.read_text(encoding="utf-8", errors="replace")
+                        target.write_text(content, encoding="utf-8")
+                        new_written = []
+                        replaced = False
+                        for pth in paths:
+                            if pth == best:
+                                new_written.append(str(target))
+                                replaced = True
+                            else:
+                                new_written.append(str(pth))
+                        if not replaced:
+                            new_written.append(str(target))
+                        return new_written
+                    except OSError:
+                        return written
+        return written
+
     def _persist(self, data: dict, prompt: str, elapsed: float,
                  continues: int = 0) -> dict:
         self.out_dir.mkdir(parents=True, exist_ok=True)
@@ -485,6 +543,8 @@ class Bridge:
                 rel = f"block_{b['index'] + 1:02d}.{ext}"
             path = write_unique(self.out_dir, rel, b["code"], overwrite=self.args.overwrite)
             written.append(str(path))
+
+        written = self._recover_block_names(written, prompt, data)
 
         meta = {
             "timestamp": stamp,
