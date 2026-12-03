@@ -59,7 +59,10 @@ def audit(index: dict) -> dict:
             seen_broken.add(key)
             broken.append({"note": note_path, "link": str(bl)})
 
-        for out in n.get("outgoing", []) or []:
+        outs = n.get("outgoing")
+        if outs is None:
+            outs = n.get("links", []) or []
+        for out in outs or []:
             out_s = str(out)
             # outside vault
             if out_s.startswith(("http://", "https://", "mailto:", "/")):

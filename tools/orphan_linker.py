@@ -46,14 +46,20 @@ def find_orphans(index: dict) -> list[str]:
     notes = index.get("notes", [])
     incoming: dict[str, int] = {}
     for n in notes:
-        for out in n.get("outgoing", []) or []:
+        outs = n.get("outgoing")
+        if outs is None:
+            outs = n.get("links", []) or []
+        for out in outs or []:
             tgt = _norm_target(out)
             if tgt:
                 incoming[tgt] = incoming.get(tgt, 0) + 1
     orphans = []
     for n in notes:
         path = str(n.get("path", ""))
-        outgoing = n.get("outgoing", []) or []
+        outgoing = n.get("outgoing")
+        if outgoing is None:
+            outgoing = n.get("links", []) or []
+        outgoing = outgoing or []
         has_out = len(outgoing) > 0
         has_in = incoming.get(_stem(path), 0) > 0
         if not has_in and not has_out:

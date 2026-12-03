@@ -60,7 +60,10 @@ def build_queue(index: dict, budget: dict | None = None, limit: int = 50) -> dic
             score += w
             reasons.append({"type": "broken_links", "detail": str(len(broken)), "weight": w})
 
-        outgoing = n.get("outgoing", []) or []
+        outgoing = n.get("outgoing")
+        if outgoing is None:
+            outgoing = n.get("links", []) or []
+        outgoing = outgoing or []
         stem = _stem(path)
         has_in = incoming.get(stem, 0) > 0
         has_out = len(outgoing) > 0
