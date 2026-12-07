@@ -360,6 +360,7 @@ class Bridge:
         stable_since = None
         started = False
         continues = 0
+        last_st = {}
 
         while time.time() < deadline:
             st = page.evaluate(JS_STATE)
@@ -374,7 +375,8 @@ class Bridge:
                 stable_since = None
             elif not st["streaming"]:
                 stable_since = stable_since or time.time()
-                if (time.time() - stable_since >= settle and st["length"] > 0
+                stable_for = time.time() - stable_since
+                if (stable_for >= settle and st["length"] > 0
                         and st.get("complete", True)):
                     # Resposta truncada: alguns chats mostram "Continuar gerando".
                     if (continues < int(self.args.max_continues)
@@ -386,12 +388,24 @@ class Bridge:
                         continue
                     return {"ok": True, "length": st["length"],
                             "continues": continues}
+                # fallback: footer/complete marker pode falhar no DOM; não travar
+                # para sempre quando o texto já estabilizou sem streaming.
+                if stable_for >= max(settle, 8) and st["length"] > 0:
+                    return {"ok": True, "length": st["length"],
+                            "continues": continues,
+                            "warning": "accepted_without_complete_marker"}
             else:
                 stable_since = None
+            last_st = st
             time.sleep(0.4)
 
+        # safety net: timeout com conteúdo estável/não-streaming não deve ser perdido
+        if last_len > 0 and stable_since is not None and not (last_st or {}).get("streaming", True):
+            return {"ok": True, "length": last_len, "continues": continues,
+                    "warning": "timeout_but_content_captured"}
         return {"ok": False, "length": last_len, "reason": "timeout",
-                "continues": continues}
+                "continues": continues,
+                "state": {k: (last_st or {}).get(k) for k in ("count", "streaming", "complete")}}
 
     def _extract(self, page) -> dict:
         data = page.evaluate(JS_EXTRACT)
