@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
-deepseek_bridge.py — ponte entre um prompt local e o chat web do DeepSeek.
+kimi_bridge.py — ponte entre um prompt local e o chat web do Kimi.
 
 Contrato de economia de token: este script NUNCA imprime a resposta completa.
 A resposta e os blocos de codigo vao para arquivo; o stdout recebe apenas um
 relatorio compacto (contagens, caminhos, preview curto).
 
 Uso tipico:
-    python deepseek_bridge.py --login
-    python deepseek_bridge.py --prompt-file prompts/spec.md --new-chat --split
-    python deepseek_bridge.py --followup-file logs/pytest_err.txt --chat-url <url>
+    python kimi_bridge.py --login
+    python kimi_bridge.py --prompt-file prompts/spec.md --new-chat --split
+    python kimi_bridge.py --followup-file logs/pytest_err.txt --chat-url <url>
 """
 
 from __future__ import annotations
@@ -29,9 +29,8 @@ try:
 except Exception:
     pass
 
-DEEPSEEK_URL = "https://chat.deepseek.com/"
-SEL_INPUT = ('textarea#chat-input, textarea[placeholder], '
-             'div[contenteditable="true"][role="textbox"], div[contenteditable="true"]')
+KIMI_URL = "https://www.kimi.com/"
+SEL_INPUT = ('textarea, div[contenteditable="true"][role="textbox"], div[contenteditable="true"], [data-testid*="input"], [class*="chat-input"]')
 
 # ---------------------------------------------------------------- JS helpers
 
@@ -135,7 +134,7 @@ JS_LOGGED = r"""
     return t === 'log in' || t === 'sign in' || t === 'entrar' || t === 'login' || t === '登录';
   });
   const onAccounts = /login|auth|accounts\./.test(location.hostname) &&
-                     !location.hostname.includes('deepseek');
+                     !location.hostname.includes('kimi');
   const hasInput = !!document.querySelector(
     'textarea#chat-input, textarea[placeholder], div[contenteditable="true"]'
   );
@@ -252,7 +251,7 @@ class Bridge:
         """Espera o usuario resolver o desafio no navegador, sem tentar burla-lo."""
         print("DESAFIO/CAPTCHA detectado. Resolva na janela do Chrome; "
               "aguardando sem reenviar o prompt.", flush=True)
-        shot = self.profile.parent / "captcha_deepseek.png"
+        shot = self.profile.parent / "captcha_kimi.png"
         with contextlib.suppress(Exception):
             page.screenshot(path=str(shot))
             print(f"  captura: {shot}", flush=True)
@@ -278,7 +277,7 @@ class Bridge:
 
     def _ensure_logged(self, page) -> bool:
         """Confirma sessao Google pelo avatar de conta, nao pela caixa de texto."""
-        page.goto(self.args.chat_url or DEEPSEEK_URL, wait_until="domcontentloaded")
+        page.goto(self.args.chat_url or KIMI_URL, wait_until="domcontentloaded")
         deadline = time.time() + 20
         while time.time() < deadline:
             try:
@@ -314,7 +313,7 @@ class Bridge:
 
     def _new_chat(self, page) -> None:
         # A rota /app abre uma conversa nova; clicar em "New chat" e o fallback.
-        page.goto(DEEPSEEK_URL, wait_until="domcontentloaded")
+        page.goto(KIMI_URL, wait_until="domcontentloaded")
         page.wait_for_timeout(800)
         clicked = page.evaluate(
             """() => {
@@ -615,7 +614,7 @@ class Bridge:
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(
-        description="Envia um prompt ao chat web do DeepSeek e grava a resposta em disco "
+        description="Envia um prompt ao chat web do Kimi e grava a resposta em disco "
                     "sem imprimi-la (economia de contexto).",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -624,7 +623,7 @@ def main(argv=None) -> int:
     p.add_argument("--followup-file", help="arquivo enviado como segundo turno (ex.: traceback)")
     p.add_argument("--chat-url", help="continuar uma conversa existente por URL")
     p.add_argument("--out-dir", default="out", help="destino dos artefatos (default: out)")
-    p.add_argument("--profile", default=".profile_deepseek",
+    p.add_argument("--profile", default=".profile_kimi",
                    help="perfil persistente do Chrome (separado dos demais)")
     p.add_argument("--login", action="store_true", help="abre o navegador e aguarda login")
     p.add_argument("--dry-run", action="store_true", help="so verifica o estado de login")
