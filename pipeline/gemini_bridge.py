@@ -538,8 +538,44 @@ class Bridge:
         (self.out_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
         (self.out_dir / f"response_{stamp}.md").write_text(data["text"], encoding="utf-8")
 
+        blocks = list(data.get("blocks") or [])
+        if not blocks and self.args.split:
+            text = data.get("text") or ""
+            expected = [n for n in self._expected_names_from_prompt(prompt) if n.lower().endswith(".py")]
+            pyish = bool(re.search(r"^\s*(def|class|import|from)\s", text, re.MULTILINE))
+            code = text.strip()
+            lines = code.splitlines()
+            target_name = None
+            # first line may be the bare filename
+            if lines:
+                first = lines[0].strip().strip("`").strip()
+                first_base = Path(first).name.lower()
+                for n in expected:
+                    if first.lower() == n.lower() or first_base == Path(n).name.lower():
+                        target_name = n
+                        code = "\n".join(lines[1:]).lstrip("\n")
+                        lines = code.splitlines()
+                        break
+            # or a '# filename.py' header
+            if target_name is None and lines:
+                m = re.match(r"^\s*#\s*([A-Za-z0-9_./\\-]+\.py)\s*$", lines[0])
+                if m:
+                    cand = sanitize_name(m.group(1))
+                    if cand:
+                        for n in expected:
+                            if Path(n).name.lower() == Path(cand).name.lower():
+                                target_name = n
+                                break
+                        if target_name is None and len(expected) == 1:
+                            target_name = cand
+            # single expected python file
+            if target_name is None and len(expected) == 1:
+                target_name = expected[0]
+            if target_name and pyish:
+                blocks = [{"index": 0, "lang": "python", "code": code}]
+
         written = []
-        for b in data["blocks"]:
+        for b in blocks:
             if self.args.split:
                 rel = guess_filename(b["code"], b["lang"], b["index"])
             else:
