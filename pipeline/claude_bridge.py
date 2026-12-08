@@ -37,24 +37,38 @@ SEL_INPUT = ('div[contenteditable="true"].ProseMirror, div[contenteditable="true
 # Estado da conversa: tamanho do texto da ultima resposta + se ainda esta gerando.
 JS_STATE = r"""
 () => {
-  const nodes = [...document.querySelectorAll('[data-is-streaming], [class*="font-claude-message"], .font-claude-message, [class*="assistant"], article')]
-    .filter(e => { const t=(e.innerText||'').trim(); return t.length > 20; });
+  const nodes = [...document.querySelectorAll('[class*="font-claude-message"], .font-claude-message, [data-is-streaming="false"], [class*="assistant"], article')]
+    .filter(e => {
+      const t=(e.innerText||'').trim();
+      if (t.length < 40) return false;
+      // ignore thinking/status cards
+      if (/^(Avaliando|Thinking|Pensando|Analyzing|Evaluating)/i.test(t) && !e.querySelector('pre,code')) return false;
+      return e.querySelector('pre,code,[class*="markdown"]') || t.length > 120;
+    });
   const pres = [...document.querySelectorAll('pre')].filter(e => (e.innerText||'').trim().length > 20);
   const last = nodes[nodes.length - 1] || (pres.length ? pres[pres.length - 1].closest('div,article,section,main') : null);
-  const stopVisible = !!document.querySelector('button[aria-label*="Stop"], button[aria-label*="Parar"]');
+  const stopVisible = !!document.querySelector('button[aria-label*="Stop"], button[aria-label*="Parar"], button[aria-label*="Stop Response"]');
   const txt = last ? (last.innerText || '') : (pres.length ? pres[pres.length-1].innerText : '');
-  return { count: nodes.length || pres.length, length: txt.length, streaming: stopVisible, complete: (nodes.length>0||pres.length>0) && !stopVisible };
+  const hasCode = !!(last && last.querySelector('pre,code')) || pres.length > 0;
+  return { count: nodes.length || pres.length, length: txt.length, streaming: stopVisible, complete: hasCode && !stopVisible && txt.length > 80 };
 }
 """
 
 # Extrai a ultima resposta: texto integral + blocos de codigo, preservando a ordem.
 JS_EXTRACT = r"""
 () => {
-  const nodes = [...document.querySelectorAll('[class*="font-claude-message"], .font-claude-message, [data-is-streaming], [class*="assistant"], article')]
-    .filter(e => { const t=(e.innerText||'').trim(); return t.length > 20; });
+  const nodes = [...document.querySelectorAll('[class*="font-claude-message"], .font-claude-message, [data-is-streaming="false"], [class*="assistant"], article')]
+    .filter(e => {
+      const t=(e.innerText||'').trim();
+      if (t.length < 40) return false;
+      if (/^(Avaliando|Thinking|Pensando|Analyzing|Evaluating)/i.test(t) && !e.querySelector('pre,code')) return false;
+      return e.querySelector('pre,code,[class*="markdown"]') || t.length > 120;
+    });
   let last = nodes[nodes.length - 1] || null;
-  const presAll = [...document.querySelectorAll('pre')];
-  if (!last && presAll.length) last = presAll[presAll.length - 1].closest('div,article,section,main') || document.body;
+  const presAll = [...document.querySelectorAll('pre')].filter(e => (e.innerText||'').trim().length > 20);
+  if ((!last || !last.querySelector('pre,code')) && presAll.length) {
+    last = presAll[presAll.length - 1].closest('div,article,section,main') || last || document.body;
+  }
   if (!last) return null;
   const hosts = [...last.querySelectorAll('pre')];
   const blocks = hosts.map((el, i) => {
