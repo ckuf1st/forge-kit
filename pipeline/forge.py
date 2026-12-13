@@ -36,12 +36,17 @@ def build_prompt(spec_text: str, snippets: dict | None = None) -> str:
 
 
 def _load_checker(spec_check_path: Path | str | None = None):
-    candidates: list[Path] = []
+    # Caminho explicito e autoritativo: se nao carregar, nao cai no
+    # padrao em silencio (preflight avisa/falha).
     if spec_check_path is not None:
-        candidates.append(Path(spec_check_path))
-    here = Path(__file__).resolve().parent
-    candidates.append(here / "spec_check.py")
-    candidates.append(here.parent / "spec_check.py")
+        candidates = [Path(spec_check_path)]
+    else:
+        here = Path(__file__).resolve().parent
+        candidates = [
+            here.parent / "tools" / "spec_check.py",
+            here / "spec_check.py",
+            here.parent / "spec_check.py",
+        ]
 
     for candidate in candidates:
         if not candidate.is_file():
@@ -78,7 +83,19 @@ def preflight(
         resolved_checker = _load_checker(spec_check_path)
 
     if resolved_checker is None:
-        return {"ok": True, "score": None, "issues": [], "skipped": True}
+        # Gate pulado nunca e silencioso: warning visivel no veredito.
+        # Caminho explicito que nao carrega e erro de configuracao: falha.
+        warning = (
+            "preflight PULADO: spec_check.py nao encontrado/carregavel; "
+            "a spec NAO foi validada"
+        )
+        return {
+            "ok": spec_check_path is None,
+            "score": None,
+            "issues": [warning],
+            "skipped": True,
+            "warning": warning,
+        }
 
     evaluation = resolved_checker(spec_text)
     score = evaluation["score"]
@@ -103,15 +120,16 @@ def resolve_resume(directory: Path | str) -> str:
 
 
 def _load_corpus_query(corpus_path: Path | str | None = None):
-    candidates: list[Path] = []
     if corpus_path is not None:
-        candidates.append(Path(corpus_path))
-    here = Path(__file__).resolve().parent
-    candidates.extend([
-        here / "corpus_query.py",
-        here.parent / "corpus_query.py",
-        here / "out_corpus_query" / "corpus_query.py",
-    ])
+        candidates = [Path(corpus_path)]
+    else:
+        here = Path(__file__).resolve().parent
+        candidates = [
+            here.parent / "tools" / "corpus_query.py",
+            here / "corpus_query.py",
+            here.parent / "corpus_query.py",
+            here / "out_corpus_query" / "corpus_query.py",
+        ]
     for candidate in candidates:
         if not candidate.is_file():
             continue
@@ -144,7 +162,12 @@ def context_snippets(
 
     module = corpus_query or _load_corpus_query(corpus_path)
     if module is None:
-        return {"terms": terms, "results": [], "tokens": 0, "matches": 0, "skipped": True}
+        warning = (
+            "contexto PULADO: corpus_query.py nao encontrado/carregavel; "
+            "nenhum snippet foi injetado"
+        )
+        return {"terms": terms, "results": [], "tokens": 0, "matches": 0,
+                "skipped": True, "warning": warning}
 
     index = json.loads(index_file.read_text(encoding="utf-8"))
     found = module.query(index, terms, top=top, budget=budget)
@@ -213,13 +236,20 @@ def run(
         spec_check_path=spec_check_path,
     )
 
+    warnings: list[str] = []
+    if check_result.get("warning"):
+        warnings.append(check_result["warning"])
+
     if not check_result["ok"]:
-        return {
+        rejected = {
             "status": "rejected",
             "score": check_result["score"],
             "issues": check_result["issues"],
             "reason": "spec abaixo do minimo",
         }
+        if warnings:
+            rejected["warnings"] = warnings
+        return rejected
 
     ctx = None
     if context_index is not None and context_terms:
@@ -231,16 +261,28 @@ def run(
             corpus_query=corpus_query,
             corpus_path=corpus_path,
         )
+        if ctx.get("warning"):
+            warnings.append(ctx["warning"])
+    elif context_index is not None or context_terms:
+        # Um dos dois sem o outro era ignorado em silencio.
+        warnings.append(
+            "contexto PULADO: --context-index e --context-terms "
+            "precisam ser passados juntos"
+        )
 
     augmented_text = build_prompt(spec_text, ctx)
 
     if dry_run:
-        return {
+        result = {
             "status": "dry-run",
             "score": check_result["score"],
             "prompt_chars": len(augmented_text),
             "context_tokens": ctx["tokens"] if ctx else 0,
+            "preflight_skipped": bool(check_result.get("skipped")),
         }
+        if warnings:
+            result["warnings"] = warnings
+        return result
 
     out_dir = Path(out)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -249,7 +291,10 @@ def run(
 
     loop_script = _resolve_loop(loop)
     if loop_script is None:
-        return {"status": "error", "reason": "loop.py nao encontrado"}
+        result = {"status": "error", "reason": "loop.py nao encontrado"}
+        if warnings:
+            result["warnings"] = warnings
+        return result
 
     cmd = [
         sys.executable,
@@ -289,13 +334,16 @@ def run(
     tail = "\n".join(tail_lines)
     exit_code = completed.returncode
 
-    return {
+    result = {
         "status": "ok" if exit_code == 0 else "failed",
         "exit": exit_code,
         "score": check_result["score"],
         "tail": tail,
         "context_tokens": ctx["tokens"] if ctx else 0,
     }
+    if warnings:
+        result["warnings"] = warnings
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -343,6 +391,8 @@ def main(argv: list[str] | None = None) -> int:
         resume_from=args.resume,
     )
 
+    for warning in result.get("warnings", []):
+        print(f"AVISO: {warning}", file=sys.stderr)
     print(json.dumps(result, ensure_ascii=False))
 
     status = result.get("status")

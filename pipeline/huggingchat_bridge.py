@@ -23,6 +23,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from bridge_common import capture_baseline, classify_response, state_changed
+
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
@@ -210,6 +212,7 @@ class Bridge:
         self.args = args
         self.profile = Path(args.profile).expanduser().resolve()
         self.out_dir = Path(args.out_dir).expanduser().resolve()
+        self._baseline: dict | None = None
 
     def _launch(self, pw):
         self.profile.mkdir(parents=True, exist_ok=True)
@@ -343,9 +346,23 @@ class Bridge:
         started = False
         continues = 0
         last_st = {}
+        baseline = getattr(self, "_baseline", None)
+        saw_streaming = False
+        changed = False
 
         while time.time() < deadline:
             st = page.evaluate(JS_STATE)
+            if st.get("streaming"):
+                saw_streaming = True
+            changed = state_changed(baseline, st, saw_streaming)
+            if not changed:
+                # Ainda e a resposta anterior (ou nenhuma): nao acumula
+                # tempo estavel nem aceita fallback sobre ela.
+                last_len = st["length"]
+                stable_since = None
+                last_st = st
+                time.sleep(0.4)
+                continue
             if not started:
                 if st["count"] == 0:
                     time.sleep(0.4)
@@ -382,7 +399,7 @@ class Bridge:
             time.sleep(0.4)
 
         # safety net: timeout com conteúdo estável/não-streaming não deve ser perdido
-        if last_len > 0 and stable_since is not None and not (last_st or {}).get("streaming", True):
+        if changed and last_len > 0 and stable_since is not None and not (last_st or {}).get("streaming", True):
             return {"ok": True, "length": last_len, "continues": continues,
                     "warning": "timeout_but_content_captured"}
         return {"ok": False, "length": last_len, "reason": "timeout",
@@ -432,6 +449,9 @@ class Bridge:
                 if self.args.new_chat or not self.args.chat_url:
                     self._new_chat(page)
 
+                # A3: baseline pre-envio — sem ele o resume captura a
+                # resposta anterior estavel e declara sucesso.
+                self._baseline = capture_baseline(page, JS_STATE)
                 t0 = time.time()
                 self._send(page, prompt)
                 if not self._ensure_clear(ctx, page):
@@ -451,8 +471,13 @@ class Bridge:
                     return 4
 
                 report = self._persist(data, prompt, elapsed,
-                                       state.get("continues", 0))
+                                       state.get("continues", 0),
+                                       warning=state.get("warning"))
                 self._print_report(report, data)
+                if report.get("exit_code"):
+                    print(f"ERRO: resposta nao aproveitavel "
+                          f"({report.get('warning')}).", file=sys.stderr)
+                    return int(report["exit_code"])
                 return 0
             finally:
                 ctx.close()
@@ -521,7 +546,7 @@ class Bridge:
         return written
 
     def _persist(self, data: dict, prompt: str, elapsed: float,
-                 continues: int = 0) -> dict:
+                 continues: int = 0, warning: str | None = None) -> dict:
         self.out_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
@@ -588,14 +613,25 @@ class Bridge:
             "chat_url": data.get("url", ""),
             "out_dir": str(self.out_dir),
         }
+        # A3: warning da captura e classificacao erro/sem-codigo
+        # vao para o meta.json; exit != 0 nao e sucesso silencioso.
+        class_warning, exit_code = classify_response(
+            data.get("text") or "", len(written), bool(self.args.split))
+        warnings = [w for w in (warning, class_warning) if w]
+        if warnings:
+            meta["warning"] = ";".join(warnings)
         (self.out_dir / "meta.json").write_text(
             json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-        return meta
+        report = dict(meta)
+        report["exit_code"] = exit_code
+        return report
 
     def _print_report(self, meta: dict, data: dict) -> None:
         if self.args.json:
             print(json.dumps(meta, ensure_ascii=False))
             return
+        if meta.get("warning"):
+            print(f"AVISO: {meta['warning']}")
         print(f"ok | {meta['chars']} chars | {meta['blocks']} bloco(s) | "
               f"{meta['elapsed_s']}s | {meta['out_dir']}")
         for f in meta["files"]:
