@@ -1,0 +1,42 @@
+<!doctype html>
+<!-- Fixture offline do Gemini: DOM minimo fiel aos seletores do spec,
+     NAO e copia do site e NAO valida seletor contra o site real.
+     Cenarios via query: ?scenario=logged-out|rate-limit|zero-blocks
+     (padrao: logado, com resposta antiga presente = resume). -->
+<html lang="pt-br"><head><meta charset="utf-8">
+<title>Gemini (simulado)</title></head><body>
+<header><img alt="Google Account" data-login-signal width="1" height="1" src="data:,"></header>
+<main id="chat">
+<div class="user-message"><pre>USER_CODE_NAO_CAPTURAR</pre></div>
+<model-response><div class="markdown">Resposta antiga do Gemini, estavel na tela.</div></model-response>
+<div class="user-message"><pre>USER_CODE_NAO_CAPTURAR</pre></div>
+<model-response><model-thoughts>Thinking interno, nao capturar.</model-thoughts><div class="markdown">Segue o arquivo novo:<code-block><div class="code-block-header">python</div><code># app.py
+x = 42
+</code></code-block></div></model-response>
+</main>
+<rich-textarea><div contenteditable="true" role="textbox" aria-label="prompt"></div></rich-textarea>
+<button aria-label="Send message" onclick="send()">Enviar</button>
+<script>
+const scenario = new URLSearchParams(location.search).get('scenario');
+if (scenario === 'logged-out') {
+  document.querySelectorAll('[data-login-signal]').forEach(e => e.remove());
+  const b = document.createElement('button'); b.textContent = 'Sign in';
+  document.body.appendChild(b);
+}
+if (scenario === 'rate-limit') {
+  const d = document.createElement('div'); d.setAttribute('role', 'alert');
+  d.textContent = 'Rate limit reached. Try again later.';
+  document.body.appendChild(d);
+}
+function send() {
+  // Streaming simulado: thinking (pausa) -> texto -> bloco de codigo.
+  const main = document.getElementById('chat');
+  const tpl = document.createElement('template');
+  tpl.innerHTML = scenario === 'zero-blocks'
+    ? '<model-response><div class="markdown">Resposta nova sem codigo do Gemini, estavel na tela.</div></model-response>'
+    : '<model-response><model-thoughts>Thinking interno, nao capturar.</model-thoughts><div class="markdown">Segue o arquivo novo:<code-block><div class="code-block-header">python</div><code># app.py\nx = 42\n</code></code-block></div></model-response>';
+  const node = tpl.content.firstElementChild;
+  main.appendChild(node);
+}
+</script>
+</body></html>

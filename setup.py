@@ -26,11 +26,20 @@ ROOT = Path(__file__).resolve().parent
 PIPELINE = ROOT / "pipeline"
 CONFIG = ROOT / "forge.config.json"
 
+# As 10 pontes (fase das pontes): todas registradas; as 6 novas
+# (claude/copilot/huggingchat/kimi/mistral/zai) sao experimentais e so
+# validadas offline/fixture ate validacao manual no site real logado.
 BRIDGES = {
     "gemini": "gemini_bridge.py",
     "deepseek": "deepseek_bridge.py",
     "chatgpt": "chatgpt_bridge.py",
     "qwen": "qwen_bridge.py",
+    "claude": "claude_bridge.py",
+    "copilot": "copilot_bridge.py",
+    "huggingchat": "huggingchat_bridge.py",
+    "kimi": "kimi_bridge.py",
+    "mistral": "mistral_bridge.py",
+    "zai": "zai_bridge.py",
 }
 
 

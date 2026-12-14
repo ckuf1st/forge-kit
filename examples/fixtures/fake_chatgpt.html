@@ -1,0 +1,42 @@
+<!doctype html>
+<!-- Fixture offline do ChatGPT: DOM minimo fiel aos seletores do spec,
+     NAO e copia do site e NAO valida seletor contra o site real.
+     Cenarios via query: ?scenario=logged-out|rate-limit|zero-blocks
+     (padrao: logado, com resposta antiga presente = resume). -->
+<html lang="pt-br"><head><meta charset="utf-8">
+<title>ChatGPT (simulado)</title></head><body>
+<header><button data-testid="profile-button" data-login-signal>Perfil</button></header>
+<main id="chat">
+<div data-message-author-role="user"><pre>USER_CODE_NAO_CAPTURAR</pre></div>
+<div data-message-author-role="assistant"><div class="markdown">Resposta antiga.</div><div class="cm-scroller"># antigo.py
+x = 1</div></div>
+<div data-message-author-role="user"><pre>USER_CODE_NAO_CAPTURAR</pre></div>
+<div data-message-author-role="assistant"><div class="markdown">Segue o arquivo novo:</div><div class="cm-scroller"># app.py
+x = 42</div></div>
+</main>
+<div id="prompt-textarea" contenteditable="true" role="textbox"></div>
+<button aria-label="Send message" onclick="send()">Enviar</button>
+<script>
+const scenario = new URLSearchParams(location.search).get('scenario');
+if (scenario === 'logged-out') {
+  document.querySelectorAll('[data-login-signal]').forEach(e => e.remove());
+  const b = document.createElement('button'); b.textContent = 'Sign in';
+  document.body.appendChild(b);
+}
+if (scenario === 'rate-limit') {
+  const d = document.createElement('div'); d.setAttribute('role', 'alert');
+  d.textContent = 'Rate limit reached. Try again later.';
+  document.body.appendChild(d);
+}
+function send() {
+  // Streaming simulado: thinking (pausa) -> texto -> bloco de codigo.
+  const main = document.getElementById('chat');
+  const tpl = document.createElement('template');
+  tpl.innerHTML = scenario === 'zero-blocks'
+    ? '<div data-message-author-role="assistant"><div class="markdown">Resposta nova sem codigo.</div><div class="cm-scroller"># antigo.py\nx = 1</div></div>'
+    : '<div data-message-author-role="assistant"><div class="markdown">Segue o arquivo novo:</div><div class="cm-scroller"># app.py\nx = 42</div></div>';
+  const node = tpl.content.firstElementChild;
+  main.appendChild(node);
+}
+</script>
+</body></html>

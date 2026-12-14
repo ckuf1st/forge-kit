@@ -51,6 +51,7 @@ def main() -> int:
     p.add_argument("--captcha-timeout", type=int, default=180)
     p.add_argument("--max-continues", type=int, default=2)
     p.add_argument("--preview", type=int, default=200)
+    p.add_argument("--round", type=int, default=None)
     a = p.parse_args()
 
     if a.dry_run or a.login:
@@ -64,11 +65,16 @@ def main() -> int:
     (out / "response.md").write_text("# resposta simulada\n", encoding="utf-8")
 
     meta = {
+        "provider": "fake",
         "chars": 20,
         "blocks": 1,
         "files": [str(out / "calc.py")],
         "chat_url": "https://gemini.google.com/app/fake-conversa-123",
         "out_dir": str(out),
+        "telemetry": {"provider": "fake", "round": a.round,
+                      "wall_time_s": 0.0, "prompt_chars": 0,
+                      "response_chars": 20, "chars_estimated": 20,
+                      "continues": 0, "approved": None},
     }
     (out / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     print(json.dumps(meta))

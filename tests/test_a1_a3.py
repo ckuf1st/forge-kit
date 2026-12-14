@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import bridge_base
 import bridge_common
 import forge
 import pytest
@@ -183,7 +184,9 @@ def fake_clock(monkeypatch, module):
         clock["t"] += 1.0
         return clock["t"]
 
-    monkeypatch.setattr(module, "time",
+    # Fase das pontes: a logica vive em bridge_base; o relogio fake
+    # precisa ser injetado la (antes era em cada *_bridge.py copiado).
+    monkeypatch.setattr(bridge_base, "time",
                         SimpleNamespace(time=tick, sleep=lambda *_: None))
 
 
@@ -218,14 +221,16 @@ def test_wait_done_so_resposta_antiga_da_timeout(name, tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("name", BRIDGE_NAMES)
 def test_todas_bridges_tem_baseline_e_warning(name):
-    source = (ROOT / "pipeline" / f"{name}_bridge.py").read_text(
-        encoding="utf-8")
-    assert "capture_baseline(page, JS_STATE)" in source
-    assert "state_changed(baseline, st, saw_streaming)" in source
-    assert 'warning=state.get("warning")' in source
-    assert "classify_response(" in source
+    # Fase das pontes: baseline/warning/classificacao vivem UMA vez em
+    # bridge_base.py; cada *_bridge.py fino so declara o ProviderSpec.
+    base = (ROOT / "pipeline" / "bridge_base.py").read_text(encoding="utf-8")
+    assert 'capture_baseline(page, self.js["JS_STATE"])' in base
+    assert "state_changed(baseline, st, saw_streaming)" in base
+    assert 'warning=state.get("warning")' in base
+    assert "classify_response(" in base
     module = importlib.import_module(f"{name}_bridge")
     assert hasattr(module, "Bridge")
+    assert module.SPEC.name == name
 
 
 def test_persist_rate_limit_exit7_e_warning_no_meta(tmp_path):
