@@ -506,11 +506,12 @@ JS_SEND = r"""
     'button[data-testid*="send"]:not([disabled])');
   if (direct && direct.offsetParent !== null) { direct.click(); return true; }
   const all = [...document.querySelectorAll('button, [role="button"]')];
+  const bad = /upload|attach|anex|arquivo|file|image|photo|foto|microphone|mic|voz|voice/;
   const b = all.find(e => {
     const l = ((e.getAttribute('aria-label') || '') + ' ' +
                (e.getAttribute('data-testid') || '')).toLowerCase();
-    const hit = l.includes('send') || l.includes('enviar') ||
-                l.includes('submit') || l.includes('发送');
+    const hit = l.includes('send message') || l.includes('enviar mensagem') ||
+                l.includes('submit') || ((l.includes('send') || l.includes('enviar')) && !bad.test(l));
     return hit && !e.disabled && e.offsetParent !== null;
   });
   if (b) { b.click(); return true; }
