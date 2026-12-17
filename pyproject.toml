@@ -1,0 +1,20 @@
+# Empacotamento minimo (sem publicar): metadados + dependencias.
+# O uso normal continua sendo pelos scripts (setup.py, pipeline/*.py).
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "forge-kit"
+version = "0.2.0"
+description = "Pipeline spec -> chat web -> pytest, sem trazer o codigo gerado para o contexto e sem API"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = ["playwright>=1.40"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.5"]
+
+[tool.setuptools]
+py-modules = []

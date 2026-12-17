@@ -1,0 +1,6 @@
+# Runtime das pontes web-chat (chat direto no navegador, sem API).
+# Versoes minimas conhecidas; o CI instala pytest+ruff sem pin.
+playwright>=1.40
+# Desenvolvimento/validacao:
+pytest>=8.0
+ruff>=0.5

@@ -1,0 +1,42 @@
+<!doctype html>
+<!-- Fixture offline do DeepSeek: DOM minimo fiel aos seletores do spec,
+     NAO e copia do site e NAO valida seletor contra o site real.
+     Cenarios via query: ?scenario=logged-out|rate-limit|zero-blocks
+     (padrao: logado, com resposta antiga presente = resume). -->
+<html lang="pt-br"><head><meta charset="utf-8">
+<title>DeepSeek (simulado)</title></head><body>
+<header><div class="avatar" data-login-signal></div><nav data-login-signal>Nova conversa</nav></header>
+<main id="chat">
+<div class="user-message"><pre>USER_CODE_NAO_CAPTURAR</pre></div>
+<div class="ds-message"><div class="ds-markdown">Resposta antiga do DeepSeek.</div></div><div>Gerado por IA</div>
+<div class="user-message"><pre>USER_CODE_NAO_CAPTURAR</pre></div>
+<div class="ds-message"><div class="think">Thinking interno.</div><div class="ds-markdown">Segue:<pre><code class="language-python"># app.py
+x = 42
+</code></pre></div></div><div>Gerado por IA</div>
+</main>
+<textarea id="chat-input" placeholder="Mensagem para DeepSeek"></textarea>
+<button aria-label="Send message" onclick="send()">Enviar</button>
+<script>
+const scenario = new URLSearchParams(location.search).get('scenario');
+if (scenario === 'logged-out') {
+  document.querySelectorAll('[data-login-signal]').forEach(e => e.remove());
+  const b = document.createElement('button'); b.textContent = 'Sign in';
+  document.body.appendChild(b);
+}
+if (scenario === 'rate-limit') {
+  const d = document.createElement('div'); d.setAttribute('role', 'alert');
+  d.textContent = 'Rate limit reached. Try again later.';
+  document.body.appendChild(d);
+}
+function send() {
+  // Streaming simulado: thinking (pausa) -> texto -> bloco de codigo.
+  const main = document.getElementById('chat');
+  const tpl = document.createElement('template');
+  tpl.innerHTML = scenario === 'zero-blocks'
+    ? '<div class="ds-message"><div class="ds-markdown">Resposta nova sem codigo do DeepSeek.</div></div><div>Gerado por IA</div>'
+    : '<div class="ds-message"><div class="think">Thinking interno.</div><div class="ds-markdown">Segue:<pre><code class="language-python"># app.py\nx = 42\n</code></pre></div></div><div>Gerado por IA</div>';
+  const node = tpl.content.firstElementChild;
+  main.appendChild(node);
+}
+</script>
+</body></html>

@@ -12,8 +12,11 @@ O GitHub Actions executa exatamente esses três passos em cada push e PR.
 
 ## Como o projeto é organizado
 
-- `pipeline/` — pontes para chats web e o orquestrador. Mude com cuidado: um
-  seletor errado quebra a extração inteira.
+- `pipeline/` — `bridge_base.py` (lógica comum das 10 pontes) + um
+  `*_bridge.py` fino por provider (só o `ProviderSpec`) e o orquestrador.
+  Corrigiu bug de ponte? Corrija na base, uma vez. Seletor novo entra no
+  spec + fixture em `examples/fixtures/` + teste offline; seletor não
+  validado no site real é marcado experimental, nunca "validado".
 - `prompts/` + `tests/` — o contrato. **Escreva o teste antes da spec** quando
   for criar um programa novo; isso evita specs que contradizem os testes.
 - `tools/` — programas gerados e validados. Prefira gerar pela pipeline do que
@@ -32,9 +35,12 @@ Para iterar no mesmo programa, use `--resume out_nome` em vez de abrir chat novo
 
 ## Providers
 
-Gemini é o provider de referência. DeepSeek, ChatGPT e Qwen são experimentais;
-se você fizer um adaptador funcionar de forma estável, documente em
-`skill/references/providers.md` com os seletores validados e a data da validação.
+Gemini é o provider de referência; DeepSeek é parcial; ChatGPT, Qwen,
+Claude, Copilot, HuggingChat, Kimi, Mistral e Z.ai são experimentais
+(validados só offline/fixture até prova manual no site real logado).
+O caminho é o chat direto no navegador, sem API. Se você validar uma
+ponte no site real, documente em `skill/references/providers.md` com os
+seletores conferidos e a data da validação.
 
 ## Regra de ouro
 

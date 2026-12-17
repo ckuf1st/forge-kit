@@ -27,9 +27,12 @@ critério único: streaming faz pausas longas.
 ## 4. Falso positivo de login
 
 Sintoma: `--login` detecta login mas os prompts não são enviados.
-Causa: elementos de UI presentes deslogado (Gemini: caixa de texto; Qwen:
-sidebar "Nova Conversa"). Use sinal negativo explícito: presença de
-"Fazer login"/"Inscrever-se" ou ausência de link de conta.
+Causa histórica: `hasAvatar || hasInput` nas pontes novas — o composer
+aparece deslogado e o dry-run dizia `ready` sem sessão. Desde a fase das
+pontes o login exige sinal positivo específico por provider e
+`hasSignIn` não veta quando ele está presente (Qwen mostra "Fazer login"
+mesmo logado; a regex no corpo inteiro causava o falso negativo inverso).
+Se voltar a acontecer, guarde `out/diagnostics/*login_failed*.json`.
 
 ## 5. CAPTCHA/desafio
 
@@ -56,5 +59,9 @@ contrato (spec/teste), não o número de rodadas.
 ## 8. Provider web não confiável
 
 ChatGPT e DeepSeek falharam em specs grandes por falta de sinal determinístico
-de conclusão. Não substitua heurística por heurística indefinidamente: migre
-para o Gemini ou para API paga.
+de conclusão. Não substitua heurística por heurística indefinidamente: use
+o Gemini (chat direto, sem API — premissa do projeto). Warning
+`accepted_without_complete_marker` no meta.json é captura duvidosa, não
+sucesso limpo. Exit codes da ponte: 7 rate-limit/erro, 8 zero blocos,
+9 seletor não achado, 10 sessão expirada, 11 envio não confirmado —
+sempre com diagnóstico em `out/diagnostics/`.

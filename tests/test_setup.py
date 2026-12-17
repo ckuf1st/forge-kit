@@ -7,7 +7,7 @@ import setup as forge_setup
 
 def test_bridges():
     assert forge_setup.BRIDGES["gemini"] == "gemini_bridge.py"
-    assert len(forge_setup.BRIDGES) == 4
+    assert len(forge_setup.BRIDGES) == 10  # fase das pontes: 6 novas registradas
 
 
 def test_bridge_command():

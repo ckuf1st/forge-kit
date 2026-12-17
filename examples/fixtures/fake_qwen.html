@@ -1,0 +1,44 @@
+<!doctype html>
+<!-- Fixture offline do Qwen: DOM minimo fiel aos seletores do spec,
+     NAO e copia do site e NAO valida seletor contra o site real.
+     Cenarios via query: ?scenario=logged-out|rate-limit|zero-blocks
+     (padrao: logado, com resposta antiga presente = resume). -->
+<html lang="pt-br"><head><meta charset="utf-8">
+<title>Qwen (simulado)</title></head><body>
+<header><div class="avatar" data-login-signal></div><nav data-login-signal>New chat</nav><button>Fazer login</button></header>
+<main id="chat">
+<div data-role="user"><pre>USER_CODE_NAO_CAPTURAR</pre></div>
+<div data-role="assistant"><div class="qwen-md">Resposta antiga do Qwen.</div></div><div>O conteúdo gerado por IA pode não ser preciso</div>
+<div data-role="user"><pre>USER_CODE_NAO_CAPTURAR</pre></div>
+<div data-role="assistant"><div class="thinking">Thinking interno.</div><div class="qwen-md">Segue:<pre class="qwen-markdown-code"><span class="qwen-markdown-code-body">python
+1
+# app.py
+2
+x = 42</span></pre></div></div><div>O conteúdo gerado por IA pode não ser preciso</div>
+</main>
+<textarea id="chat-input" placeholder="Pergunte"></textarea>
+<button aria-label="Send message" onclick="send()">Enviar</button>
+<script>
+const scenario = new URLSearchParams(location.search).get('scenario');
+if (scenario === 'logged-out') {
+  document.querySelectorAll('[data-login-signal]').forEach(e => e.remove());
+  const b = document.createElement('button'); b.textContent = 'Sign in';
+  document.body.appendChild(b);
+}
+if (scenario === 'rate-limit') {
+  const d = document.createElement('div'); d.setAttribute('role', 'alert');
+  d.textContent = 'Rate limit reached. Try again later.';
+  document.body.appendChild(d);
+}
+function send() {
+  // Streaming simulado: thinking (pausa) -> texto -> bloco de codigo.
+  const main = document.getElementById('chat');
+  const tpl = document.createElement('template');
+  tpl.innerHTML = scenario === 'zero-blocks'
+    ? '<div data-role="assistant"><div class="qwen-md">Resposta nova sem codigo do Qwen.</div></div><div>O conteúdo gerado por IA pode não ser preciso</div>'
+    : '<div data-role="assistant"><div class="thinking">Thinking interno.</div><div class="qwen-md">Segue:<pre class="qwen-markdown-code"><span class="qwen-markdown-code-body">python\n1\n# app.py\n2\nx = 42</span></pre></div></div><div>O conteúdo gerado por IA pode não ser preciso</div>';
+  const node = tpl.content.firstElementChild;
+  main.appendChild(node);
+}
+</script>
+</body></html>

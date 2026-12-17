@@ -68,6 +68,7 @@ def bridge_cmd(args, round_no: int, chat_url: str | None, err_file: Path | None)
         "--json",
         "--settle", str(args.settle),
         "--timeout", str(args.timeout),
+        "--round", str(round_no),
     ]
     target = chat_url or args.chat_url
     if getattr(args, "always_new_chat", False) or not target:
@@ -270,8 +271,25 @@ def run_pytest(args) -> tuple[int, str]:
         return 124, f"TIMEOUT: pytest excedeu {args.test_timeout}s"
 
 
+def _mark_approved(out_dir: Path, approved: bool, round_no: int) -> None:
+    """Completa a telemetria do meta.json com o veredito da rodada."""
+    meta_path = out_dir / "meta.json"
+    if not meta_path.exists():
+        return
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        telemetry = meta.setdefault("telemetry", {})
+        telemetry["approved"] = approved
+        telemetry["round"] = round_no
+        telemetry.setdefault("provider", meta.get("provider"))
+        meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2),
+                             encoding="utf-8")
+    except Exception:
+        pass
+
+
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(description="Ciclo spec -> Gemini -> pytest -> revisao.")
+    p = argparse.ArgumentParser(description="Ciclo spec -> chat web -> pytest -> revisao.")
     p.add_argument("--spec", required=True, help="arquivo com a especificacao")
     p.add_argument("--tests", required=True, help="diretorio com os testes pytest")
     p.add_argument("--out", default="out", help="destino do codigo gerado")
@@ -291,6 +309,9 @@ def main(argv=None) -> int:
                    help="desliga a barreira estatica (processo/rede/exec dinamico)")
     p.add_argument("--test-timeout", type=int, default=300,
                    help="segundos maximos para a bateria de testes")
+    p.add_argument("--bridge-timeout", type=int, default=None,
+                   help="timeout total do subprocess da ponte em segundos "
+                        "(padrao: --timeout + login 300 + captcha 180 + 120)")
     p.add_argument("--bridge", default=None,
                    help="ponte a usar (padrao: gemini_bridge.py; ex.: chatgpt_bridge.py)")
     p.add_argument("--always-new-chat", action="store_true",
@@ -310,9 +331,16 @@ def main(argv=None) -> int:
     for round_no in range(1, args.rounds + 1):
         print(f"[round {round_no}/{args.rounds}] enviando spec ao chat...", flush=True)
 
-        proc = subprocess.run(bridge_cmd(args, round_no, chat_url, err_file),
-                              capture_output=True, text=True,
-                              encoding="utf-8", errors="replace")
+        bridge_timeout = args.bridge_timeout or (args.timeout + 600)
+        try:
+            proc = subprocess.run(bridge_cmd(args, round_no, chat_url, err_file),
+                                  capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace",
+                                  timeout=bridge_timeout)
+        except subprocess.TimeoutExpired:
+            print(f"  falha na ponte: timeout de {bridge_timeout}s no "
+                  "subprocess (exit 124)")
+            return 124
         if proc.returncode != 0:
             msg = (proc.stderr or proc.stdout or "").strip().splitlines()
             print(f"  falha na ponte (exit {proc.returncode}): "
@@ -358,6 +386,8 @@ def main(argv=None) -> int:
         code, output = run_pytest(args)
         (log_dir / f"pytest_{round_no}.log").write_text(output, encoding="utf-8")
 
+        _mark_approved(out_dir, code == 0 and lint_code in (0, None)
+                       and sec_count == 0, round_no)
         if code == 0 and lint_code in (0, None) and sec_count == 0:
             print(f"  OK (pytest {_counts(output)}) em {round(time.time() - t0, 1)}s")
             print(f"  entrega: {out_dir}  |  historico: round_N/")

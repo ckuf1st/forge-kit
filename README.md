@@ -2,9 +2,15 @@
 
 [![tests](https://github.com/ckuf1st/forge-kit/actions/workflows/tests.yml/badge.svg)](https://github.com/ckuf1st/forge-kit/actions/workflows/tests.yml)
 
-Pipeline para gerar código com o chat do Gemini e validar localmente **sem trazer o código gerado para o contexto do agente**. O contrato é simples: você escreve a spec e os testes; o modelo escreve o código; o pytest, o ruff e a barreira de segurança decidem se serve.
+Pipeline para gerar código com o chat web direto no navegador (sem API,
+sem chave, sem ficar refém de quota) e validar localmente **sem trazer o código gerado para o contexto do agente**. O contrato é simples: você escreve a spec e os testes; o modelo escreve o código; o pytest, o ruff e a barreira de segurança decidem se serve.
 
-**Estado atual:** 20 ferramentas geradas, 24 specs, 348 testes verdes. Gemini é o provider confiável; os demais são experimentais (detalhes abaixo).
+**Estado atual:** 23 módulos em `tools/*.py` (+ `knowledge_cli/`), 27 specs,
+458 testes verdes. São 10 pontes web-chat sobre uma base comum
+(`pipeline/bridge_base.py` + `ProviderSpec` por provider). Gemini é a
+referência; DeepSeek é parcial; as outras 8 são experimentais e, nesta
+fase, validadas **só offline** (fixtures/fakes/DOM sintético) até validação
+manual no site real logado (detalhes abaixo).
 
 ## Por que existe
 
@@ -19,13 +25,13 @@ spec.md + testes  →  forge.py  →  ponte web  →  out/  →  pytest → ruff
 ## Estrutura
 
 ```
-pipeline/   bridges (Gemini, DeepSeek, ChatGPT, Qwen), loop.py, forge.py
+pipeline/   bridge_base.py + 10 pontes finas (*_bridge.py), loop.py, forge.py
 prompts/    specs de cada programa gerado
 tests/      testes pytest (o contrato real)
 tools/      programas gerados e validados
 scripts/    orquestradores e utilitários
 skill/      skill portável para OpenCode/Claude (pipeline-forge)
-examples/   amostras
+examples/   exemplo e2e offline + fixtures/ (DOM simulado por provider)
 ```
 
 ## Instalação e login (ponto único)
@@ -84,8 +90,9 @@ python pipeline/forge.py prompts/spec.md --tests tests/test_spec.py `
 
 Funciona para qualquer provider: o forge lê o `chat_url` do `meta.json` anterior
 e passa `--chat-url` ao bridge, sem forçar conversa nova. Programas diferentes
-devem começar chat novo. ChatGPT e Qwen têm histórico de extração instável em
-conversa contínua — se o código devolvido parecer antigo, rode sem `--resume`.
+devem começar chat novo. O baseline pré-envio impede capturar a resposta
+anterior no resume; se o código devolvido parecer antigo mesmo assim, rode
+sem `--resume` e guarde o diagnóstico de `out/diagnostics/`.
 
 ## Ferramentas geradas
 
@@ -111,7 +118,9 @@ conversa contínua — se o código devolvido parecer antigo, rode sem `--resume
 | `link_audit.py` | audita links quebrados, auto-referência, ambíguos e externos sem modificar arquivos |
 | `outlier_report.py` | detecta outliers por IQR |
 | `pipeline_digest.py` | consolida todas as execuções num relatório |
-| `morning_brief.py` | briefing único a partir dos JSONs diário/digest/triage/budget |
+| `comment_reviewer.py` | revisão de comentários |
+| `csvsume.py` | resumo de CSV |
+| `daily_brief.py` | briefing diário |
 | `knowledge_cli/` | CLI única que unifica budget, dedup, digest, index, outliers e slim |
 
 ```powershell
@@ -158,14 +167,43 @@ Live Editor.
 
 ## Providers
 
-| Provider | Estado |
-|---|---|
-| Gemini | confiável; usado em todas as validações longas |
-| DeepSeek | parcial; ciclos curtos funcionam |
-| ChatGPT | experimental; prompt único |
-| Qwen | experimental; exige modo Coder |
+O caminho é o **chat direto no navegador** — sem API, sem chave, sem
+cartão, sem quota de tier gratuito. As 10 pontes compartilham a base
+(`bridge_base.py`): baseline pré-envio, login por sinal positivo (a caixa
+de texto não basta), seletores ordenados, envio confirmado com 1 retry
+seguro, diagnóstico em falha (`out/diagnostics/`) e exit codes próprios
+(7 rate-limit/erro, 8 zero blocos, 9 seletor, 10 sessão expirada,
+11 envio não confirmado).
 
-Detalhes de seletores em `skill/references/providers.md`; causas de falha em `skill/references/failures.md`.
+| Provider | Estado | Validação nesta fase |
+|---|---|---|
+| Gemini | confiável; usado em todas as validações longas | offline/fixture |
+| DeepSeek | parcial; ciclos curtos funcionam | offline/fixture |
+| ChatGPT | experimental | offline/fixture |
+| Qwen | experimental; modo Coder em chat novo | offline/fixture |
+| Claude | experimental | offline/fixture |
+| Copilot | experimental | offline/fixture |
+| HuggingChat | experimental | offline/fixture |
+| Kimi | experimental | offline/fixture |
+| Mistral | experimental | offline/fixture |
+| Z.ai | experimental | offline/fixture |
+
+"Offline/fixture" = testes com fakes de página e DOM sintético sobre
+`examples/fixtures/fake_<provider>.html`; **nenhum seletor foi validado
+contra o site real nesta fase**. Antes de usar uma ponte experimental de
+verdade, valide manualmente logado (checklist em
+`skill/references/providers.md`). Todas as 10 estão registradas no
+`setup.py --provider`.
+
+Medição do caminho chat (tempo/rodadas/chars/aprovação, sem baseline de
+preço de API inventado — a economia é não pagar token/quota):
+
+```powershell
+python scripts/economia_chat.py "out_*/meta.json"
+```
+
+Detalhes de seletores em `skill/references/providers.md`; causas de falha
+em `skill/references/failures.md`.
 
 ## Validação
 
@@ -179,7 +217,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\validate_all.ps1
 ```
 
 O GitHub Actions roda pytest, ruff e compilação a cada push/PR (badge no topo).
-Na máquina de origem: **348 testes**, ruff limpo, 20 ferramentas.
+Validação atual: **458 testes**, ruff limpo no escopo do CI
+(`pipeline tools setup.py`), 23 módulos em `tools/` + `knowledge_cli/`.
 
 ## Contrato de economia de token
 

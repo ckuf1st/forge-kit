@@ -1,6 +1,6 @@
 ---
 name: pipeline-forge
-description: Cria programas com o chat web do Gemini (ou DeepSeek/ChatGPT/Qwen) e valida localmente com pytest, ruff e gates, sem trazer código gerado para o contexto. Use SEMPRE que o usuário pedir para criar programa via pipeline/forge, economizar token com geração externa, escrever spec e testes antes de delegar a um modelo, retomar uma conversa de geração, publicar o resultado no GitHub ou comparar provedores de chat para código. Mesmo que ele não diga "pipeline" — se a intenção é "mandar outro chat programar e eu só valido", esta skill se aplica.
+description: Cria programas com o chat web direto no navegador (Gemini e outras 9 pontes, sem API) e valida localmente com pytest, ruff e gates, sem trazer código gerado para o contexto. Use SEMPRE que o usuário pedir para criar programa via pipeline/forge, economizar token com geração externa, escrever spec e testes antes de delegar a um modelo, retomar uma conversa de geração, publicar o resultado no GitHub ou comparar provedores de chat para código. Mesmo que ele não diga "pipeline" — se a intenção é "mandar outro chat programar e eu só valido", esta skill se aplica.
 ---
 
 # Pipeline Forge
@@ -22,8 +22,8 @@ Repositório de referência: `https://github.com/ckuf1st/forge-kit` (público).
 ```
 forge-kit/
   setup.py        ponto único de config + login
-  pipeline/       gemini_bridge.py, deepseek_bridge.py, chatgpt_bridge.py,
-                  qwen_bridge.py, loop.py, forge.py
+  pipeline/       bridge_base.py + 10 pontes finas (*_bridge.py),
+                  loop.py, forge.py
   prompts/        specs
   tests/          pytest (o contrato real)
   tools/          programas gerados e validados (13)
@@ -90,17 +90,24 @@ Abrir `out/*.py` "só para conferir" anula a economia de token.
 |---|---|---|
 | Gemini | confiável | padrão; convergiu em 1 rodada com spec alinhada |
 | DeepSeek | parcial | ciclos curtos; falha em specs grandes |
-| ChatGPT | experimental | prompt único |
-| Qwen | experimental | prompt único, exige modo Coder |
+| ChatGPT, Qwen | experimental | validados só offline/fixture nesta fase |
+| Claude, Copilot, HuggingChat, Kimi, Mistral, Z.ai | experimental | só offline/fixture; validar manualmente logado antes de usar |
+
+Caminho: chat direto no navegador, sem API/chave/quota. Login exige sinal
+positivo (composer não basta); falha gera diagnóstico em
+`out/diagnostics/`; exit 7/8/9/10/11 distinguem rate-limit, zero blocos,
+seletor, sessão expirada e envio não confirmado. Medição:
+`scripts/economia_chat.py "out_*/meta.json"`.
 
 Seletores e marcadores de conclusão: `references/providers.md`.
 Causas de falha: `references/failures.md`.
 
 ## Programas já gerados
 
-`vault_index`, `vault_graph`, `vault_daily`, `corpus_query`, `context_budget`,
-`context_slim`, `media_dedup`, `log_triage`, `spec_check`, `fix_links`,
-`outlier_report`, `pipeline_digest` e `knowledge_cli/` (CLI que unifica seis deles).
+23 módulos em `tools/*.py` (vault_*, corpus_query, context_*, spec_*,
+morning/daily_brief, pipeline_digest, comment_reviewer, csvsume, …) e
+`knowledge_cli/` (CLI que unifica seis deles). Specs: 27 em `prompts/`.
+Testes: 458.
 Use `pipeline_digest.py` para consolidar execuções; `knowledge_cli.py --tools-dir .. list`
 para ver o catálogo instalado.
 
