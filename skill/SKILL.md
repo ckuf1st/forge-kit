@@ -88,10 +88,13 @@ Abrir `out/*.py` "só para conferir" anula a economia de token.
 
 | Provider | Estado | Uso |
 |---|---|---|
-| Gemini | confiável | padrão; convergiu em 1 rodada com spec alinhada |
-| DeepSeek | parcial | ciclos curtos; falha em specs grandes |
-| ChatGPT, Qwen | experimental | validados só offline/fixture nesta fase |
-| Claude, Copilot, HuggingChat, Kimi, Mistral, Z.ai | experimental | só offline/fixture; validar manualmente logado antes de usar |
+| Gemini | confiável | padrão; smoke real OK (2 rounds, 5 passed) |
+| DeepSeek | parcial/confiável curto | smoke real OK com prompt fenceado + safety net |
+| Claude | confiável | smoke real OK (2 rounds, 5 passed) |
+| Mistral | confiável (curto) | smoke real OK (captura/extração OK); ajustar seletores se capturar status |
+| Z.ai (GLM) | confiável (curto) | smoke real OK (overlay dismiss + captura OK) |
+| ChatGPT, Qwen | experimental | bridges existem; smoke real pendente nesta máquina |
+| Copilot, HuggingChat, Kimi | pendente | login/DOM/CAPTCHA bloqueia automação; bridge pronta/experimental |
 
 Caminho: chat direto no navegador, sem API/chave/quota. Login exige sinal
 positivo (composer não basta); falha gera diagnóstico em
